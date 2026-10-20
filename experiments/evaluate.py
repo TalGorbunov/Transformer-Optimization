@@ -84,6 +84,8 @@ from core.fence import FENCED_SDPA, FenceHooks, Span, build_block_mask, greedy_d
 from core.metrics import bootstrap_ci  # noqa: E402
 from core.model import get_layers  # noqa: E402
 from core.prompt import ARMS, LAYOUTS, build_messages  # noqa: E402
+from experiments.gate_capture import JUDGE_WORDS  # noqa: E402
+from experiments.unit_judge import JUDGE_TEXT  # noqa: E402
 from experiments._diag_common import cond_tag, set_logn, set_sharpen  # noqa: E402
 from experiments._port_check import (  # noqa: E402
     PORT_CHECKS, first_integer, legacy_norm, legacy_p2_blocks, legacy_p2_messages, legacy_regex_ladder, set_max_pixels,
@@ -292,6 +294,21 @@ def kept_indices(keep: Sequence[bool]) -> str:
     return " ".join(str(t) for t, flag in enumerate(keep) if flag)
 
 
+def load_kept_sets(paths: Sequence[Path]) -> Dict[str, List[int]]:
+    """qid -> kept frame indices from finished two-pass runs' eval.csv files (their `kept` column), for --kept-from:
+    another reader re-reads exactly the frames an earlier scan kept. A row kept nothing when the column is blank."""
+    kept: Dict[str, List[int]] = {}
+    for path in paths:
+        if not path.exists():
+            raise SystemExit(f"--kept-from: {path} does not exist")
+        with path.open(newline="") as fh:
+            for row in csv.DictReader(fh):
+                if "kept" not in row:
+                    raise SystemExit(f"--kept-from: {path} has no `kept` column (not a two-pass eval.csv)")
+                kept[row["qid"]] = [int(t) for t in row["kept"].split()] if row["kept"] else []
+    return kept
+
+
 def answer_of(readout: Optional[LetterReadout], spec: Any, sample: Sample, raw: str,
               first_logits: Optional[torch.Tensor]) -> Tuple[Optional[str], str]:
     """(prediction, margin): the dataset's parser on the generated text, or the letter readout on the
@@ -401,20 +418,102 @@ def two_pass_read(reader: Reader, sample: Sample, geometry: ReadGeometry) -> Rea
     return read_with_geometry(reader, sample, geometry)
 
 
-def load_gate(path: Path) -> Tuple[Callable[[Dict[int, torch.Tensor], int], List[bool]], List[int]]:
+class LinearGate:
     """A fitted linear gate (experiments/gate_fit.py --save-gate) as the batched path's keep callable: block t is kept
     iff ((x_t - mu) / sd) . w + b > 0 on its slot state at the gate layer (legacy numbering L = decoder module L - 1).
     The rule of the SPARSE S8/S9 rows (legacy/v1/scripts/sparse/train_sft_gated.py::infer_gate), pinned by
-    tests/test_gate_model.py. Returns (keep, capture layers)."""
+    tests/test_gate_model.py. The path calls it once per chunk of blocks with the chunk's first block index; the
+    per-block scores of the current row are remembered so --two-pass-extend can rank the blocks."""
+
+    def __init__(self, module: int, mu: torch.Tensor, sd: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> None:
+        self.module = module
+        self.mu, self.sd, self.w, self.b = mu, sd, w, b
+        self.last_scores: Dict[int, float] = {}
+
+    def reset(self) -> None:
+        self.last_scores = {}
+
+    def __call__(self, states: Dict[int, torch.Tensor], first: int) -> List[bool]:
+        x = states[self.module].float().cpu()
+        scores = ((x - self.mu) / self.sd) @ self.w + self.b
+        for offset, value in enumerate(scores.tolist()):
+            self.last_scores[first + offset] = float(value)
+        return (scores > 0).tolist()
+
+    def scores_of(self, n_blocks: int) -> List[float]:
+        """The current row's scores in block order; every block must have been scored."""
+        missing = [t for t in range(n_blocks) if t not in self.last_scores]
+        if missing:
+            raise ValueError(f"the gate scored no block at {missing[:5]}... of {n_blocks}")
+        return [self.last_scores[t] for t in range(n_blocks)]
+
+
+def load_gate(path: Path) -> Tuple[LinearGate, List[int]]:
+    """(gate, capture layers) from a gate_fit --save-gate npz: layer in legacy numbering, mu, sd, w, b."""
     g = np.load(path)
     mod = int(g["layer"]) - 1
     mu, sd, w, b = (torch.as_tensor(np.asarray(g[k]), dtype=torch.float32) for k in ("mu", "sd", "w", "b"))
+    return LinearGate(mod, mu, sd, w, b), [mod]
 
-    def keep(states: Dict[int, torch.Tensor], first: int) -> List[bool]:
-        x = states[mod].float().cpu()
-        return ((((x - mu) / sd) @ w + b) > 0).tolist()
 
-    return keep, [mod]
+def judge_token_ids(tokenizer: Any, backbone: str) -> Tuple[List[int], List[int], List[int]]:
+    """(vocab ids in JUDGE_WORDS order, columns that spell yes, columns that spell no) for the per-block judge."""
+    vocab, yes_cols, no_cols = [], [], []
+    for column, word in enumerate(JUDGE_WORDS):
+        ids = tokenizer.encode(word, add_special_tokens=False)
+        if len(ids) != 1:
+            raise SystemExit(f"judge word {word!r} is not one token for {backbone}: {ids}")
+        vocab.append(ids[0])
+        (yes_cols if word.strip().lower() == "yes" else no_cols).append(column)
+    return vocab, yes_cols, no_cols
+
+
+def judge_log_odds(judge_logits: torch.Tensor, yes_cols: Sequence[int], no_cols: Sequence[int]) -> List[float]:
+    """Per block: log P(yes) - log P(no) over the first answer token (logsumexp over the spellings), the label-free
+    ranking signal of the UNIT baseline's regime D, now read inside the fenced scan."""
+    logits = judge_logits.float()
+    yes = torch.logsumexp(logits[:, list(yes_cols)], dim=1)
+    no = torch.logsumexp(logits[:, list(no_cols)], dim=1)
+    return (yes - no).tolist()
+
+
+EXTEND_MIN_EVENTS = 4       # rank-and-extend starts at the top-4 blocks: an ordering question needs its four needles
+EXTEND_PATIENCE = 2         # stop once the answer has survived this many extensions unchanged
+EXTEND_CAP = 16             # never read more than this many blocks (the read regime where the plain read still works)
+
+
+@dataclass(frozen=True)
+class ExtendResult:
+    keep: List[bool]                        # the blocks of the final read
+    raw: str
+    first_logits: Optional[torch.Tensor]
+    n_tokens: int
+    reads: int
+    answers: List[Optional[str]]            # the answer after each read, in order
+
+
+def rank_and_extend(reader: Reader, readout: Optional[LetterReadout], spec: Any, sample: Sample,
+                    scores: Sequence[float], geometry: ReadGeometry, min_events: int, patience: int,
+                    cap: int) -> ExtendResult:
+    """Sprint C1 (2026-10-14), the threshold-free read: blocks ranked by the gate's score, the packed read run on the
+    top-m blocks for m = min_events, min_events + 1, ..., stopping when the answer has not changed for `patience`
+    consecutive extensions or when m reaches cap (or N). The last read is the answer and its blocks are the kept set.
+    No threshold is used: how many blocks to read is decided by the reader's own answer stability."""
+    n_blocks = len(scores)
+    ranked = sorted(range(n_blocks), key=lambda t: (-scores[t], t))
+    answers: List[Optional[str]] = []
+    m = min(min_events, n_blocks)
+    unchanged = 0
+    while True:
+        chosen = set(ranked[:m])
+        keep = [t in chosen for t in range(n_blocks)]
+        raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(sample, keep), geometry)
+        pred, _ = answer_of(readout, spec, sample, raw, first_logits)
+        unchanged = unchanged + 1 if (answers and pred == answers[-1]) else 0
+        answers.append(pred)
+        if unchanged >= patience or m >= min(cap, n_blocks):
+            return ExtendResult(keep, raw, first_logits, n_tokens, len(answers), answers)
+        m += 1
 
 
 def main() -> int:
@@ -453,6 +552,21 @@ def main() -> int:
     ap.add_argument("--merge-kept-runs", action="store_true",
                     help="two-pass: read one kept frame per NEEDLE_DUR window of video time (a dense grid samples a "
                          "1 s needle several times); eval.csv n_read = frames read, n_evid stays the gate's count")
+    ap.add_argument("--two-pass-extend", action="store_true",
+                    help="two-pass without a threshold (sprint C1): blocks ranked by the fitted gate's score, the packed "
+                         "read extended one block at a time from --extend-min until the answer is stable for "
+                         "--extend-patience reads or --extend-cap blocks; eval.csv extend_reads / extend_answers")
+    ap.add_argument("--extend-min", type=int, default=EXTEND_MIN_EVENTS, help="--two-pass-extend: blocks in the first read")
+    ap.add_argument("--extend-patience", type=int, default=EXTEND_PATIENCE, help="--two-pass-extend: unchanged answers that end the search")
+    ap.add_argument("--extend-cap", type=int, default=EXTEND_CAP, help="--two-pass-extend: most blocks ever read")
+    ap.add_argument("--extend-rank", choices=("gate", "judge"), default="gate",
+                    help="--two-pass-extend: rank the blocks by the fitted gate's score or by the model's own yes/no "
+                         "(log P(yes) - log P(no) of a per-block judge appended after the frame: no labels)")
+    ap.add_argument("--extend-judge", default=JUDGE_TEXT.format(what="frame"),
+                    help="--extend-rank judge: the judge instruction (default: the UNIT baseline's regime-D wording)")
+    ap.add_argument("--kept-from", nargs="+", type=Path, default=None,
+                    help="two-pass without a scan: re-read the kept sets of finished two-pass runs (their eval.csv `kept` "
+                         "column, rows matched by qid) with THIS backbone; rows absent from the files are skipped")
     ap.add_argument("--readout", choices=("generate", "letters"), default="generate",
                     help="letters = forced choice among the option letters at the first answer token "
                          "(their logits; no parsing; MCQ datasets only)")
@@ -548,13 +662,19 @@ def main() -> int:
         gate, (gate_fn, gate_layers) = "model", load_gate(args.gate_npz)
     if adapter_cfg and args.layout is None and args.arm is None and pc is None and adapter_cfg.get("layout") != layout:
         print(f"[warn] adapter trained with layout={adapter_cfg.get('layout')} fence={adapter_cfg.get('fence')}", flush=True)
-    if args.two_pass and not (args.fast and gate != "none"):
+    if args.kept_from is not None and (not args.two_pass or args.fast or fence):
+        raise SystemExit("--kept-from is a scan-free two-pass read: --two-pass --arm plain, no --fast")
+    if args.two_pass and args.kept_from is None and not (args.fast and gate != "none"):
         raise SystemExit("--two-pass needs the batched fenced scan with a gate: --fast --arm gated [--gate-npz]")
     geometry = ReadGeometry(args.two_pass_positions, args.two_pass_mask, args.two_pass_captions)
     if not geometry.is_plain and not args.two_pass:
         raise SystemExit("--two-pass-positions / --two-pass-mask / --two-pass-captions shape the two-pass read: add --two-pass")
     if args.merge_kept_runs and not args.two_pass:
         raise SystemExit("--merge-kept-runs is a two-pass read: add --two-pass")
+    if args.two_pass_extend and not (args.two_pass and args.gate_npz is not None):
+        raise SystemExit("--two-pass-extend ranks the blocks by the fitted gate's score: add --two-pass --gate-npz")
+    if args.two_pass_extend and args.merge_kept_runs:
+        raise SystemExit("--two-pass-extend ranks single blocks; it does not combine with --merge-kept-runs")
     if args.readout == "letters" and pc is not None:
         raise SystemExit("--readout letters is not a port check (the anchors are generated answers)")
 
@@ -563,7 +683,9 @@ def main() -> int:
         raise SystemExit("--fast is the batched FENCED path; it needs a fenced arm and no port check")
     regime = "T" if args.no_frames else (f"E-{args.unit}" if args.unit else "")
     read = f"two-pass{geometry.tag or '/packed'}" if args.two_pass else "one-pass"
-    twopass_tag = ("_twopass" + geometry.tag + ("_merged" if args.merge_kept_runs else "")) if args.two_pass else ""
+    extend_tag = ("_extend" + ("-judge" if args.extend_rank == "judge" else "")) if args.two_pass_extend else ""
+    kept_tag = "_kept-from" if args.kept_from is not None else ""
+    twopass_tag = ("_twopass" + geometry.tag + ("_merged" if args.merge_kept_runs else "") + extend_tag + kept_tag) if args.two_pass else ""
     run_dir = args.output / (f"{time.strftime('%Y%m%d_%H%M%S')}_{'pc-' + pc.name if pc else 'faithful'}"
                              f"{'' if cond == 'base' else '_' + cond}{'_fast' if args.fast else ''}"
                              f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
@@ -651,6 +773,13 @@ def main() -> int:
     reader = Reader(model=model, base_model=base_model, tokenizer=tok, processor=processor, bspec=bspec, spec=spec,
                     sid=sid, hooks=hooks, readout=readout, max_new=max_new, eos_id=eos_id, stop_fn=stop_fn,
                     device=rt.device)
+    judge_ids: Optional[List[int]] = None            # --extend-rank judge: the per-block judge rides on the scan
+    judge_vocab: List[int] = []
+    judge_yes_cols: List[int] = []
+    judge_no_cols: List[int] = []
+    if args.two_pass_extend and args.extend_rank == "judge":
+        judge_ids = tok.encode(args.extend_judge, add_special_tokens=False)
+        judge_vocab, judge_yes_cols, judge_no_cols = judge_token_ids(tok, bspec.name)
 
     # ---- loop
     records: List[Dict[str, Any]] = []
@@ -658,9 +787,35 @@ def main() -> int:
     used: List[Any] = []
     n_gold_mismatch = n_gate_skip = n_layout_skip = n_parse_fail = n_too_long = 0
     t0 = time.time()
+    kept_sets = load_kept_sets(args.kept_from) if args.kept_from is not None else None
     for i, s in enumerate(samples):
         if not spec.verify(s):
             n_gold_mismatch += 1
+        if kept_sets is not None:                        # --kept-from: this reader over a stored kept set, no scan
+            if s.qid not in kept_sets:
+                n_gate_skip += 1
+                continue
+            stored = kept_sets[s.qid]
+            read_keep = [t in stored for t in range(s.n_frames)]
+            raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
+            pred, margin = answer_of(readout, spec, s, raw, first_logits)
+            ok = pred is not None
+            correct = spec.match(pred, s)
+            n_parse_fail += not ok
+            used.append(s)
+            preds.append(pred)
+            labelled = s.evidence is not None
+            records.append({"qid": s.qid, "qtype": s.qtype, "seq_len": s.n_frames, "atype": s.meta.get("atype", ""),
+                            "gold": s.answer, "raw": raw[:160].replace("\n", "\\n"), "pred": "" if pred is None else pred,
+                            "correct": int(correct), "parse_ok": int(ok), "letter_margin": margin,
+                            "n_evid": len(stored), "kept": kept_indices(read_keep), "n_read": sum(read_keep),
+                            "gate_fp": "" if not labelled else sum(t not in s.evidence for t in stored),
+                            "gate_fn": "" if not labelled else sum(t not in stored for t in s.evidence),
+                            "tokens": n_tokens, "k": s.meta.get("k", ""), "unit_eff": s.meta.get("unit_eff", "")})
+            if (i + 1) % 25 == 0:
+                acc = sum(x["correct"] for x in records) / max(1, len(records))
+                print(f"  {i + 1}/{len(samples)} acc={acc:.3f} read {n_tokens} tok ({time.time() - t0:.0f}s)", flush=True)
+            continue
         if args.fast:
             n = s.n_frames
             keep = None
@@ -671,11 +826,13 @@ def main() -> int:
                 keep = [t in s.evidence for t in range(n)]
             elif gate == "model":
                 keep = gate_fn
+                gate_fn.reset()                          # the scores it remembers belong to this row only
             try:
                 r = fenced_forward(bspec, model, base_model, processor, list(s.frame_paths), spec.question_text(s),
                                    layout=layout, system_prompt=spec.system_prompt, keep=keep,
                                    capture_layers=gate_layers, decode=not args.two_pass, max_new=max_new,
-                                   stop_fn=stop_fn, chunk_tokens=args.chunk_tokens, max_read_tokens=args.max_seq_tokens)
+                                   stop_fn=stop_fn, chunk_tokens=args.chunk_tokens, max_read_tokens=args.max_seq_tokens,
+                                   judge_ids=judge_ids, judge_vocab=judge_vocab)
             except ValueError as exc:
                 if "read too long" in str(exc):
                     n_too_long += 1
@@ -685,11 +842,22 @@ def main() -> int:
                 continue
             raw, first_logits, n_tokens = r.text, r.first_logits, r.tokens_read
             read_keep = r.keep
+            extended: Optional[ExtendResult] = None
             if args.two_pass:                            # the scan only decided; the kept frames are read unfenced
                 if args.merge_kept_runs:
                     read_keep = merge_kept_runs(r.keep, s.meta["times"])
                 try:
-                    raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
+                    if args.two_pass_extend:
+                        if args.extend_rank == "judge":
+                            block_scores = judge_log_odds(r.judge_logits, judge_yes_cols, judge_no_cols)
+                        else:
+                            block_scores = gate_fn.scores_of(n)
+                        extended = rank_and_extend(reader, readout, spec, s, block_scores, geometry,
+                                                   args.extend_min, args.extend_patience, args.extend_cap)
+                        read_keep, raw, first_logits, n_tokens = (extended.keep, extended.raw, extended.first_logits,
+                                                                  extended.n_tokens)
+                    else:
+                        raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
                 except ValueError as exc:                # original positions: frame blocks the index map refuses
                     n_layout_skip += 1
                     print(f"  [skip] {s.qid}: {exc}", flush=True)
@@ -708,6 +876,11 @@ def main() -> int:
                             "n_read": "" if keep is None else sum(read_keep),
                             "gate_fp": "" if not (gate == "model" and s.evidence is not None) else sum(k and t not in s.evidence for t, k in enumerate(r.keep)),
                             "gate_fn": "" if not (gate == "model" and s.evidence is not None) else sum((not k) and t in s.evidence for t, k in enumerate(r.keep)),
+                            "read_fp": "" if not (gate == "model" and s.evidence is not None) else sum(k and t not in s.evidence for t, k in enumerate(read_keep)),
+                            "read_fn": "" if not (gate == "model" and s.evidence is not None) else sum((not k) and t in s.evidence for t, k in enumerate(read_keep)),
+                            "extend_rank": "" if extended is None else args.extend_rank,
+                            "extend_reads": "" if extended is None else extended.reads,
+                            "extend_answers": "" if extended is None else " ".join("?" if a is None else str(a) for a in extended.answers),
                             "tokens": n_tokens, "tokens_per_frame": r.tokens_block,
                             "k": s.meta.get("k", ""), "unit_eff": s.meta.get("unit_eff", "")})
             if (i + 1) % 25 == 0:

@@ -25,6 +25,13 @@ import warnings
 
 warnings.filterwarnings("ignore", "Mean of empty slice")
 
+MLP_HIDDEN = 256   # --model mlp: one hidden layer; sprint D2 (2026-10-14) asks whether the logistic head is the limit
+
+
+def _layer_id(L):
+    """Layer label in the results: an int for a real layer, the '12+20+24' tag for --concat-layers."""
+    return L if isinstance(L, str) else int(L)
+
 
 def _load(paths: List[str]):
     caps = []
@@ -40,9 +47,11 @@ def _load(paths: List[str]):
     return caps
 
 
-def _stack(caps, arm, features="slot"):
+def _stack(caps, arm, features="slot", concat_layers=None):
     """features: slot = X (the block's end token), pool = P (mean over the block's image tokens),
-    both = [X | P] concatenated per layer. The judge logits J (if captured) ride along in meta."""
+    both = [X | P] concatenated per layer. The judge logits J (if captured) ride along in meta.
+    concat_layers: replace the per-layer axis by ONE pseudo-layer holding those layers' features
+    side by side (its label is the '12+20+24' tag)."""
     xs, meta = [], defaultdict(list)
     for m, z in caps:
         if m["arm"] != arm:
@@ -67,7 +76,14 @@ def _stack(caps, arm, features="slot"):
     out = {k: np.concatenate(v) for k, v in meta.items() if k != "judge_words"}
     if "judge_words" in meta:
         out["judge_words"] = meta["judge_words"]
-    return np.concatenate(xs), out, layers
+    X = np.concatenate(xs)
+    if concat_layers:
+        missing = [L for L in concat_layers if L not in layers]
+        if missing:
+            raise SystemExit(f"--concat-layers {missing} not among the capture's layers {layers}")
+        X = np.concatenate([X[:, layers.index(L)] for L in concat_layers], axis=1)[:, None, :]
+        layers = ["+".join(str(L) for L in concat_layers)]
+    return X, out, layers
 
 
 def _judge_score(meta):
@@ -81,7 +97,8 @@ def _judge_score(meta):
     return lse(J[:, yes]) - lse(J[:, no])
 
 
-def _fit_eval(Xtr, ytr, Xte, C=1.0):
+def _fit_eval(Xtr, ytr, Xte, C=1.0, model="logistic", seed=0):
+    """Returns a per-frame score whose sign is the keep decision (score > 0 keeps), for either head."""
     from sklearn.linear_model import LogisticRegression
 
     # Captures are stored in float16; a dimension beyond its range (Gemma 3 has one at depth > 0.8)
@@ -89,6 +106,13 @@ def _fit_eval(Xtr, ytr, Xte, C=1.0):
     Xtr = np.nan_to_num(Xtr.astype(np.float32), nan=0.0, posinf=65504.0, neginf=-65504.0)
     Xte = np.nan_to_num(Xte.astype(np.float32), nan=0.0, posinf=65504.0, neginf=-65504.0)
     mu, sd = Xtr.mean(0), Xtr.std(0) + 1e-6
+    if model == "mlp":
+        from sklearn.neural_network import MLPClassifier
+
+        clf = MLPClassifier(hidden_layer_sizes=(MLP_HIDDEN,), early_stopping=True, max_iter=200, random_state=seed)
+        clf.fit((Xtr - mu) / sd, ytr)
+        p_yes = np.clip(clf.predict_proba((Xte - mu) / sd)[:, 1], 1e-7, 1 - 1e-7)
+        return np.log(p_yes / (1 - p_yes)), clf                     # log-odds: the same sign rule as the logistic head
     clf = LogisticRegression(max_iter=3000, C=C)
     clf.fit((Xtr - mu) / sd, ytr)
     return clf.decision_function((Xte - mu) / sd), clf
@@ -161,6 +185,8 @@ def main() -> int:
     ap.add_argument("--C", type=float, default=1.0)
     ap.add_argument("--per-qtype", action="store_true", help="also fit one classifier per qtype")
     ap.add_argument("--features", choices=["slot", "pool", "both"], default="slot", help="readout: block end token / mean of image tokens / both")
+    ap.add_argument("--model", choices=["logistic", "mlp"], default="logistic", help="the head: logistic regression (the gate) or a one-hidden-layer MLP (sprint D2 control)")
+    ap.add_argument("--concat-layers", nargs="+", type=int, default=None, help="fit ONE head on these layers' features side by side instead of one head per layer")
     ap.add_argument("--per-task-fold", action="store_true", help="with --folds: fit one classifier per qtype (its own frames only) instead of one pooled classifier")
     ap.add_argument("--leave-one-task-out", action="store_true", help="with --runs: fit on every other qtype, test on the held-out one (task-agnosticism)")
     ap.add_argument("--save-gate", type=Path, default=None, help="fit ONE gate on every frame of the (single) arm at --save-layer and save it as npz (layer, mu, sd, w, b) for evaluate.py --gate-npz")
@@ -170,22 +196,24 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     rng = np.random.RandomState(args.seed)
-    results: Dict[str, Any] = {"mode": "heldout" if args.runs else "transfer", "cells": []}
+    results: Dict[str, Any] = {"mode": "heldout" if args.runs else "transfer", "cells": [],
+                               "model": args.model, "concat_layers": args.concat_layers}
     if args.runs and args.leave_one_task_out:
         caps = _load(args.runs)
         results["mode"] = "leave-one-task-out"
         for arm in sorted({m["arm"] for m, _ in caps}):
-            X, meta, layers = _stack(caps, arm, args.features)
+            X, meta, layers = _stack(caps, arm, args.features, args.concat_layers)
             y = meta["is_evid"].astype(int)
             for li, L in enumerate(layers):
                 s = np.full(len(y), np.nan)
                 for qt in sorted(set(meta["qtype"].tolist())):
                     te, tr = np.where(meta["qtype"] == qt)[0], np.where(meta["qtype"] != qt)[0]
-                    s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C)
-                cell = {"arm": arm, "layer": int(L), "fit": "leave-one-task-out", "features": args.features, "test": _table(y, s, meta, np.arange(len(y)))}
+                    s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C, model=args.model, seed=args.seed)
+                cell = {"arm": arm, "layer": _layer_id(L), "fit": "leave-one-task-out", "features": args.features, "model": args.model,
+                        "test": _table(y, s, meta, np.arange(len(y)))}
                 results["cells"].append(cell)
                 a = cell["test"]["all"]
-                print(f"{arm:14s} L{L:<3d} leave-one-task-out: acc {a['acc']:.4f} auc {a['auc']:.4f} recall@spec99 {a['recall@spec99']:.3f} n={a['n']} | "
+                print(f"{arm:14s} L{L!s:<8} {args.model} leave-one-task-out: acc {a['acc']:.4f} auc {a['auc']:.4f} recall@spec99 {a['recall@spec99']:.3f} n={a['n']} | "
                       + " ".join(f"{q} {v['auc']:.3f}" for q, v in cell["test"].items() if q != "all" and "@N" not in q), flush=True)
     elif args.runs and args.folds > 1:
         # Group K-fold: every group (video) is held out once; the classifier is trained on the other
@@ -197,7 +225,7 @@ def main() -> int:
         results["features"] = args.features
         caps = _load(args.runs)
         for arm in sorted({m["arm"] for m, _ in caps}):
-            X, meta, layers = _stack(caps, arm, args.features)
+            X, meta, layers = _stack(caps, arm, args.features, args.concat_layers)
             y = meta["is_evid"].astype(int)
             key = meta["group"] if args.group_by == "group" else meta["qid"]
             groups = np.unique(key)
@@ -225,12 +253,12 @@ def main() -> int:
                             if len(set(y[trq].tolist())) < 2 or len(teq) == 0:
                                 s[teq] = np.nan
                                 continue
-                            s[teq], _ = _fit_eval(F[trq, max(li, 0)], y[trq], F[teq, max(li, 0)], args.C)
+                            s[teq], _ = _fit_eval(F[trq, max(li, 0)], y[trq], F[teq, max(li, 0)], args.C, model=args.model, seed=args.seed)
                         te = te[~np.isnan(s[te])]
                         if len(te) == 0:
                             continue
                     else:
-                        s[te], _ = _fit_eval(F[tr, max(li, 0)], y[tr], F[te, max(li, 0)], args.C)
+                        s[te], _ = _fit_eval(F[tr, max(li, 0)], y[tr], F[te, max(li, 0)], args.C, model=args.model, seed=args.seed)
                     per_fold.append(_table(y, s, meta, te))
                 names = sorted({n for t in per_fold for n in t})
                 agg = {}
@@ -240,13 +268,13 @@ def main() -> int:
                     agg[n]["auc_sd"] = float(np.nanstd([v["auc"] for v in vals]))
                     agg[n]["n"] = int(sum(v["n"] for v in vals))
                     agg[n]["folds"] = len(vals)
-                tag = {-1: "POS", -2: "JUDGE"}.get(L, f"L{L}")
-                cell = {"arm": arm, "layer": int(L), "fit": f"group-{args.folds}fold" + ("-pertask" if args.per_task_fold and li >= 0 else ""),
+                tag = {-1: "POS", -2: "JUDGE"}.get(L, f"L{L}") if not isinstance(L, str) else f"L{L}"
+                cell = {"arm": arm, "layer": _layer_id(L), "fit": f"group-{args.folds}fold" + ("-pertask" if args.per_task_fold and li >= 0 else ""),
                         "features": "judge" if li == -2 else ("position" if li == -1 else args.features), "train_n": args.train_n,
-                        "groups": int(len(groups)), "test": agg}
+                        "model": args.model if li >= 0 else "none", "groups": int(len(groups)), "test": agg}
                 results["cells"].append(cell)
                 a = agg.get("all", {})
-                print(f"{arm:14s} {tag:<5s} {cell['features']:8s} {args.folds}-fold by {args.group_by} (train N={args.train_n or 'all'}): "
+                print(f"{arm:14s} {tag:<8s} {cell['features']:8s} {cell['model']} {args.folds}-fold by {args.group_by} (train N={args.train_n or 'all'}): "
                       f"acc {a.get('acc', float('nan')):.4f} bal {a.get('bal_acc', float('nan')):.4f} "
                       f"auc {a.get('auc', float('nan')):.4f} +- {a.get('auc_sd', float('nan')):.4f} "
                       f"recall@spec95 {a.get('recall@spec95', float('nan')):.3f} prec@spec95 {a.get('precision@spec95', float('nan')):.3f} n={a.get('n')}", flush=True)
@@ -254,7 +282,7 @@ def main() -> int:
         caps = _load(args.runs)
         arms = sorted({m["arm"] for m, _ in caps})
         for arm in arms:
-            X, meta, layers = _stack(caps, arm)
+            X, meta, layers = _stack(caps, arm, args.features, args.concat_layers)
             y = meta["is_evid"].astype(int)
             key = meta["group"] if args.group_by == "group" else meta["qid"]
             samples = np.unique(key)
@@ -265,33 +293,33 @@ def main() -> int:
             tr = np.array([i for i in range(len(y)) if key[i] not in val])
             for li, L in enumerate(layers):
                 s = np.zeros(len(y))
-                s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C)
-                cell = {"arm": arm, "layer": int(L), "fit": "pooled", "train_frames": int(len(tr)), "test": _table(y, s, meta, te)}
+                s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C, model=args.model, seed=args.seed)
+                cell = {"arm": arm, "layer": _layer_id(L), "fit": "pooled", "model": args.model, "train_frames": int(len(tr)), "test": _table(y, s, meta, te)}
                 results["cells"].append(cell)
-                print(f"{arm:14s} L{L:<3d} pooled  held-out acc {cell['test']['all']['acc']:.4f} bal {cell['test']['all']['bal_acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']} (by {args.group_by})")
+                print(f"{arm:14s} L{L!s:<8} {args.model} pooled  held-out acc {cell['test']['all']['acc']:.4f} bal {cell['test']['all']['bal_acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']} (by {args.group_by})")
                 if args.per_qtype:
                     per = {}
                     for qt in sorted(set(meta["qtype"].tolist())):
                         trq = tr[meta["qtype"][tr] == qt]; teq = te[meta["qtype"][te] == qt]
                         if len(set(y[trq].tolist())) < 2 or len(teq) == 0:
                             continue
-                        sq, _ = _fit_eval(X[trq, li], y[trq], X[teq, li], args.C)
+                        sq, _ = _fit_eval(X[trq, li], y[trq], X[teq, li], args.C, model=args.model, seed=args.seed)
                         per[qt] = _scores(y[teq], sq)
-                    results["cells"].append({"arm": arm, "layer": int(L), "fit": "per-qtype", "test": per})
+                    results["cells"].append({"arm": arm, "layer": _layer_id(L), "fit": "per-qtype", "model": args.model, "test": per})
     else:
         caps_tr, caps_te = _load(args.train_runs), _load(args.test_runs)
         for arm in sorted({m["arm"] for m, _ in caps_tr}):
-            Xtr, mtr, layers = _stack(caps_tr, arm)
-            Xte, mte, _ = _stack(caps_te, arm)
+            Xtr, mtr, layers = _stack(caps_tr, arm, args.features, args.concat_layers)
+            Xte, mte, _ = _stack(caps_te, arm, args.features, args.concat_layers)
             if Xte is None:
                 continue
             for li, L in enumerate(layers):
-                s, _ = _fit_eval(Xtr[:, li], mtr["is_evid"].astype(int), Xte[:, li], args.C)
+                s, _ = _fit_eval(Xtr[:, li], mtr["is_evid"].astype(int), Xte[:, li], args.C, model=args.model, seed=args.seed)
                 idx = np.arange(len(s))
-                cell = {"arm": arm, "layer": int(L), "fit": "transfer", "train_frames": int(len(Xtr)),
+                cell = {"arm": arm, "layer": _layer_id(L), "fit": "transfer", "model": args.model, "train_frames": int(len(Xtr)),
                         "test": _table(mte["is_evid"].astype(int), s, mte, idx)}
                 results["cells"].append(cell)
-                print(f"{arm:14s} L{L:<3d} transfer acc {cell['test']['all']['acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']}")
+                print(f"{arm:14s} L{L!s:<8} {args.model} transfer acc {cell['test']['all']['acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']}")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     if args.save_gate is not None:
         caps = _load(args.runs or args.train_runs)

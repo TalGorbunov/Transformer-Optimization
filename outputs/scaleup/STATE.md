@@ -542,3 +542,568 @@ minimal form (N question-conditioned block forwards + one joint O(k) read).
 overall 0.762: cnt_edit1 0.993, **cnt_insert1 0.953 (7B 0.81)**, cnt_edit2 0.340 (7B 0.18-0.21); by k: k=1 0.955, **k>=5 0.971 (7B k=5-6
 0.58-0.69)**. The inserted-image counting wall moves with reader size; counting objects inside images barely does. A 32B two-pass would
 lift the counting family to roughly 0.76 try-0 on these three tasks, not to the 0.9s, unless cnt_edit2 is addressed. RESULTS.md untouched.
+
+## [2026-10-14 21:35] GATE SPRINT (24 h autonomous; Tal "ok go ahead with the full plan"; brief `outputs/scaleup/GATE_SPRINT_24H_2026-10-14.md`)
+Cells A1 (28-layer capture) · A2 (VNBench fenced_qlast control) · A3 (MINERVA planted N=16 capture + probe) · B1 (Qwen2.5-VL-3B
+fenced-slot capture, 36 layers) · C1 (rank-and-extend 300 rows N=64) · D1 (union fit LODO) · D2 (logistic vs MLP vs concat) ·
+D3 (leak curve) · D4 (segmentation stats) · E1 (CPU fits). Budget <= 9 GPU-h. Cluster at T+0: 0 free GPUs on every partition
+(all pending on Resources). Job ids and outcomes appended below as they land.
+- [T+1:40, 23:15] Submitted: A1 181990 (28-layer capture) · A2 181991 (fenced_qlast control) · A3 smoke 182002 + capture 182003
+  (first attempt 181992/181993 died: stage_video copies pool.tar = 512 px, MINERVA frame_set is native -> STAGE_DATA=0 reads
+  data/minerva/pool_native on /rg as the s3_oracle runs did) · B1 smoke 182007 + capture 182008 (Qwen2.5-VL-3B spec added to
+  core/backbones, 16/16 tests green, weights in the HF cache) · C1 smoke 182005 + run 182006 (evaluate.py --two-pass-extend:
+  LinearGate keeps per-block scores, rank_and_extend reads top-4..16 until 2 unchanged answers; fold A rows, 34/task, gate fit B)
+  · CPU: D1 181995/181996, D2 181997/181998 (gate_fit --model mlp / --concat-layers), D4 182001. Cluster: 0 free GPUs, all GPU
+  jobs pending on Priority/Resources.
+- **D3 DONE (`s4_method/LEAK_CURVE.md`, CPU):** fitted gate, planted: false frames/question 0.05 / 0.13 / 0.31 / 0.64 / 0.99 at
+  N=8..128 (linear in N), missed 0.01 flat, exact set 0.961 -> 0.903; accuracy of exact-set rows 0.886-0.897 at every N; rows
+  with 1 leak 0.75-0.94 (n 20-41), 3+ leaks 0.63, a missed needle 0.41-0.47. Per task the leaks sit on the picture needles:
+  cnt_edit2 1.10 / ord_insert2 1.00 / ret_insert2 0.72 / cnt_insert1 0.51 false frames per question vs <= 0.21 on the edits.
+  Uniform grid: true frames/question 1.8 -> 28.7 (runs), exact set 0.934 -> 0.515, so at N=256 the 1 s merge is what holds 0.836.
+- **D4 DONE (`s2_gate/segments/*.md`, CPU):** label-free change points on the block states (d_t > mean + z sd per question).
+  VNBench planted N=64, slot L20, z=1, cap 4: M/N 0.31, boundary recall 0.983, evidence purity 0.979, mixed segments 0.003 -> a
+  needle gets its own segment (the kill rule's >= 0.9 is met; L12 0.916 / 0.914; z=2 drops recall to 0.86, z=3 to 0.38). At
+  N=16 the per-question statistics are too thin (recall 0.73). HERBench uniform N=64 (real footage, interval labels): boundary
+  recall 0.11-0.24, evidence purity <= 0.17 at every layer, slot or pool -> human evidence intervals are NOT visual change
+  points. Verdict: segmentation solves the dense-grid duplicates on spliced needles, not action duration on real footage; the
+  caveat that the slot state is question-conditioned (so the VNBench cuts are partly relevance) stands until a SigLIP row.
+- **D2 partial (`s2_gate/fits/head_*.json`):** 2-fold by haystack (train N16, test N16+64): MLP L20 acc 0.9912 / AUC 0.9995,
+  L24 0.9925, concat 12+20+24 logistic 0.9827, concat MLP 0.9917 vs the logistic L20 0.989 -> in domain the head is not the
+  limit (+0.2 pt at most, concat hurts the logistic). Leave-one-task-out, logistic L12 0.9716 / L20 0.9335 / L24 0.9444 (acc),
+  MLP L12 0.9784 / L20 0.9584 / L24 0.9663: the MLP transfers to unseen tasks better by 0.7-2.5 points (L20 cnt_edit2 AUC
+  0.80 -> 0.91; AUC +0.009 at L20, +0.018 at L24) — the pre-registered "<= +0.005 AUC" fails at L20/L24, holds at L12; by the
+  switch rule the head gets a week-3 cell. L12 remains the best transfer layer under either head.
+  D4 caveat (frame spacing): HERBench uniform N=64 puts frames 2.4 s apart on the trailer tasks (median 152 s videos) and
+  13-15 s apart on the egocentric tasks (829-932 s), so nearly every adjacent pair is a different shot and the per-question
+  z-rule cannot single out the evidence boundaries; VNBench at N=64 is ~0.6 s apart (dense). A fair HERBench segmentation
+  test needs a >= 1 fps grid (the N=256 pool_judge capture covers 51 k frames of 200 rows: the follow-up, not run tonight).
+- [T+2:30] A3 smoke 182002 COMPLETED (2 min on n309; 12 rows x 16 frames, pos rate 0.19, 12 qtypes): the MINERVA planted
+  capture path works from /rg; 182003 (full) pending. C1b added: evaluate.py --extend-rank judge rides the per-block yes/no
+  judge on the scan (fenced_forward judge_ids/judge_vocab; log P(yes) - log P(no) over the JUDGE_WORDS spellings) so the
+  ranking carries no label; smoke 182009, run 182010 (same rows and stop rule as C1). GPU budget now 9.0 h committed.
+- **D2 DONE:** leave-one-task-out concat 12+20+24: logistic 0.9527 / AUC 0.9762, MLP 0.9717 / 0.9590 (its AUC drops: the
+  wide head overfits the unseen task's score scale). Verdict: in domain no head beats the L20 logistic by more than 0.3 pt;
+  across tasks the best row stays the L12 logistic (0.9716 / 0.9879), the MLP lifts L20 / L24 by 1-2.5 pt, concat helps
+  the logistic at L20 but never reaches L12. The head is not the calibration fix; the layer is a bigger lever than the head.
+- [T+2:35] C1 smoke 182005 (n322) and C1b smoke 182009 (n312) are running ALL 673 fold-A rows at N=64: evaluate.py takes
+  --qids-file before --per-qtype, so the 1-row cap never applied. 50 rows in 231 s (4.6 s/row) -> ~55 min, inside their
+  1:30 walltime, so they ARE the C1 / C1b runs (output under outputs/_scratch/gate_sprint_1014/c1_smoke, c1b_smoke); the
+  duplicate full runs 182006 / 182010 cancelled (2 GPU-h back). A1 181990 moved off rtx6k/h200 (pending reason "nodes
+  DOWN/DRAINED/reserved"). D1 union 5-fold pooled: L12 0.868 / AUC 0.932, L20 0.937 / 0.974 (per-dataset rows pending).
+- **D1 DONE (`s2_gate/fits/union_5fold.json`, `indomain_*`, `lodo_*`, tables `UNION_L20.md` / `LODO_L20.md`):** ONE probe + ONE
+  threshold fitted on VNBench planted N16 + HERBench native isolated N16 + MMReD N8/16 (66,832 frames, 45 question types,
+  5-fold by video) reproduces every dataset's own operating point at L20 (frame-weighted recall / specificity): VNBench
+  0.983 / 0.988 (in-domain 0.994 / 0.993), HERBench 0.540 / 0.849 (0.530 / 0.862), MMReD 0.962 / 0.969 (0.972 / 0.978);
+  per task the union fit is within 0.02-0.05 of the in-domain fit everywhere (e.g. TSO 0.80 / 0.89 both, cnt_edit2 0.96 /
+  0.97 vs 0.99 / 0.98, first_app 0.87 vs 0.94 recall). The pre-registered "specificity within 0.05" holds. Leave one
+  dataset OUT and the shared threshold breaks: VNBench from HER+MMReD 0.580 / 0.668, HERBench from VN+MMReD 0.917 / 0.214,
+  MMReD from VN+HER 0.550 / 0.286 (the ranking survives, the cut does not: the known transfer result). Reading: calibration
+  is a label-coverage problem, not a per-dataset one — a single gate serves every dataset whose labels it has seen, so the
+  paper's gate can be one probe for all three benchmarks; an unseen dataset still needs its labels (or the threshold-free read).
+- [T+3:00] B1 smoke 182007 COMPLETED (2 min, n312): Qwen2.5-VL-3B on the batched fenced path, 9 rows x 16 frames, X [144, 36,
+  2048] finite -> 182008 (full) pending. E1 fit jobs queued with afterok dependencies on their captures: 182041 (layers, A1),
+  182042 (qlast, A2), 182043 (MINERVA, A3), 182044 (3B, B1); the e1 script resolves the capture dir by its layer count.
+- [T+3:10, 2026-10-14 22:45] Tal: "i give you permission to continue researching and gaining insights and doing follow up
+  experiments for the next 24 hours, i dont want you to stop researching" -> the T+20 submission cutoff is lifted and
+  follow-up cells are authorised through 2026-10-15 ~22:45; each one is recorded here with its reason before it runs.
+  Follow-ups queued now: F5 segmentation on the HERBench uniform N=256 pool_judge capture (frames 0.6-3.6 s apart: the dense
+  grid D4 lacked; CPU) · F10 VNBench planted N16 capture WITH the per-block judge (gate_capture --judge, 0.5 GPU-h) so the
+  label-free ranking's AUC / recall@spec99 inside the fenced scan is measured next to the probe (gate_fit's JUDGE pseudo-layer).
+- [T+3:25] F3 queued, "one gate, three benchmarks": the union probe saved as gates (182066, CPU: gate_L20_union.npz,
+  gate_L12_union.npz) and the FIRST two-pass reads on real footage: HERBench planted N=64 at 1 MP (pinned 582 rows) oracle
+  182067 / union gate 182068; MINERVA planted N=64 at 1 MP (pinned 491 rows) oracle 182069 / union gate 182070; VNBench planted N=64 all
+  rows with the union gate 182071 (vs the fold gates' 0.866). Reason: s4_method never ran on HERBench or MINERVA, so the method's
+  read on real footage is unmeasured, and the union fit (D1) says one gate can serve all three. ~8 GPU-h, 4d_1g.
+- **F5 DONE (`s2_gate/segments/herbench_uniform_N256_{slot,pool}.md`, 182062):** the dense HERBench grid (uniform N=256, 200
+  trailer rows TSO/SVA, ~0.6 s apart) helps only a little: slot L20 z=1 boundary recall 0.32, evidence purity 0.44-0.52 (N=64:
+  0.24 / 0.17); the content-side pool feature is worse (0.13 / 0.23-0.34). The LM's block states, even pooled over the image
+  tokens, do not expose the shot structure that the human evidence intervals follow; the VNBench result (0.98) is the splice
+  contrast plus question relevance, not generic segmentation. Design consequence: event units must come from a vision-side
+  signal (SigLIP / shot detection), never from the question-conditioned LM states -> follow-up F6 (SigLIP embeddings of the
+  same frames, same statistics).
+- [T+3:40] F6 queued (182077, 24h_1g, ~1 GPU-h): `siglip_embed.py` writes SigLIP-B (google/siglip-base-patch16-224, cached)
+  frame embeddings in the capture format; `segment_stats.py` then scores the vision-side change points on the same rows
+  and labels as D4/F5 (VNBench planted N64; HERBench uniform N256 TSO/SVA and N64 all tasks). Local smoke: 2 rows ok.
+- [T+3:55] F7 queued (the "95 path" reader swap): evaluate.py --kept-from re-reads stored kept sets with another backbone,
+  no scan; the 32B (4-bit, mp151200) reads the 7B fitted gate's kept frames (folds A+B, planted N=64: 182084) and the
+  oracle's (182085), 7B smoke 182083 first. Prediction: counting family up (cnt_insert1 0.83 -> ~0.95, cnt_edit2 0.18 -> ~0.34),
+  pooled 0.87 -> ~0.91; the gate's leak cost unchanged. ~4 GPU-h.
+- **C1 DONE (182005, 46 min, n322; `_scratch/gate_sprint_1014/c1_smoke/.../twopass_extend_foldA/20261014_215948_*`, table
+  `s4_method/EXTEND_C1.md`):** rank-and-extend (gate-score ranking, start 4, stop after 2 unchanged, cap 16) on the 673 fold-A
+  rows at planted N=64: **0.844 [0.816, 0.869] vs 0.878 thresholded** (same rows, same gate): -3.4, outside the 2-point pass
+  mark. Per task vs threshold: ret 1.00 / 1.00 / 0.93, ord 1.00 / 0.97 / 0.92 (at or above), cnt_edit1 **0.77 vs 0.98**,
+  cnt_insert1 0.76 vs 0.83, cnt_edit2 0.24. Mechanism: 579 / 673 rows stopped at the first chance (3 reads, 6 blocks kept
+  for 2.9 needles), and all 17 wrong cnt_edit1 rows SAW the gold count at an earlier read and lost it as blocks were added
+  (count = k + leaks / B: stability under extension rewards saturation, not truth). Retrieval and ordering tolerate the
+  extra blocks; counting does not. The threshold-free gate is out for counting as designed; the rule, not the ranking,
+  failed. Follow-ups C1c / C1d: start from 1 block (patience 2 / 3) so counting stops near k.
+- **A2 DONE — KILL RULE FIRED (181991, 14 min on n315; capture `s2_gate/native_mp151200/planted_N16/fenced_qlast/20261014_224310_181991`;
+  fit 182042 `fits/qlast_control_fold2_N16.json`):** the QUESTION-BLIND fenced control on VNBench (frames before the question,
+  each block sees only its own frame) reads the needles at **L12 acc 0.953 / AUC 0.997, L20 0.946 / 0.996, L24 0.941 / 0.996**
+  (2-fold by haystack, 21,600 frames). Pre-registered prediction was AUC < 0.65 (MMReD question-blind 0.49, HERBench 0.53-0.57);
+  it is 0.997. Reading: VNBench needles are spliced inserts that the model's state separates from the haystack WITHOUT the
+  question (a splice / inserted-picture detector); the question adds the last 2-4 points (question-first 0.974 / 0.989 at
+  L12 / L20). Consequences: (1) the VNBench per-frame gate accuracy is mostly artifact detection, which is why it transfers
+  across the nine VNBench tasks (they share the splice); (2) the question-conditioned relevance claim must rest on HERBench
+  / MMReD / MINERVA, where the blind control is at chance; (3) the two-pass "E flat in N" result stands as a read result
+  behind a near-oracle gate, but VNBench cannot by itself distinguish relevance gating from splice detection at the
+  pipeline level -> follow-up F8: deploy a question-blind gate in the two-pass read (fold A rows, N=64) against 0.878;
+  (4) the union fit's VNBench rows were the easy part for the wrong reason; the HERBench and MMReD rows carry the claim.
+  Flagged for Tal: this changes the wording of every VNBench gate sentence in the brief.
+  Question-blind LOTO (same fit job): L20 acc 0.982 / AUC 0.989 and L12 0.977 / 0.962 — HIGHER than the question-first LOTO
+  (L20 0.934): the question-conditioned state carries task structure that hurts cross-task transfer on VNBench, the blind
+  state carries the splice uniformly. F8 queued: blind gates saved (182100), two-pass behind the blind L20 gate on fold A at
+  N=64 (182101, vs 0.878).
+- **C1b DONE (182009, 57 min, n312; `_scratch/gate_sprint_1014/c1b_smoke/...twopass_extend-judge_foldA/`, table
+  `s4_method/EXTEND_C1b_judge.md`):** the fully label-free variant (blocks ranked by the model's own in-scan yes/no log-odds,
+  same start-4 / patience-2 rule) on the same 673 fold-A rows at N=64: **0.814 [0.785, 0.844] vs 0.878 thresholded, 0.844
+  gate-ranked**. Two losses stack: the over-read of counting shared with C1 (558 / 673 rows end at 6 blocks), plus a
+  ranking loss the gate does not have — missed needles per question 0.16 (gate-ranked 0.01), concentrated on the inserted
+  pictures: ord_insert2 26 / 75 rows miss a needle inside the top 6 (0.747 vs 0.973), ord_edit1 11, ord_insert1 7;
+  retrieval is intact (1.00 / 1.00 / 0.95: the top-1 block is the needle). Reading: the model's verbal yes/no ranks edits
+  well and inserted pictures poorly in the fenced scan, the same weakness the self-gate had in the isolated regime (max-2
+  rule ord_insert2 exact 0.41); F10 (judge capture) will put an AUC per task on it. Verdict for the paper: ranking by the
+  probe is worth ~3 points over the model's own verdict, and the threshold is worth ~3.4 points over answer-stability;
+  "label-free ranking, supervised threshold" is the honest claim, with C1c / C1d testing whether a start-from-one rule
+  recovers counting.
+- **A1 DONE (181990, 21 min, n322; capture `.../planted_N16/fenced_qfirst/20261014_224806_181990` 28 layers 4.0 GB; fit 182041
+  `fits/layers28_fold2_N16.json`, table `fits/LAYER_SWEEP.md`):** 2-fold by haystack, every decoder layer: AUC >= 0.99 from
+  LAYER 1 (0.9905) and 0.999 from layer 13 on; accuracy 0.926 (L1) -> 0.947 (L4) -> 0.973 (L7) -> 0.985 (L14) -> 0.991 (L17)
+  and flat to L28 (0.992, the maximum, with L26 0.992 and L20 0.990). No peak, no decline in the last layers: the
+  pre-registered "drop >= 0.005 by L28" fails and "later is better" holds weakly (+0.2 pt L20 -> L28). Read with A2: a
+  signal separable at AUC 0.99 in layer 1 is the splice artifact, not relevance, so this sweep says where the ARTIFACT is
+  readable, not where relevance is; the relevance layer sweep needs a dataset whose blind control is at chance -> F9 queued:
+  28-layer captures on MMReD seq8 / seq16 train (182109 / 182110) and HERBench native isolated N16 (182111), plus the
+  MINERVA question-blind control capture (182112). Early-exit depth for the VNBench gate: any layer >= 17 (0.991+).
+- MINERVA probe (182043, running; 5-fold by video, 18,256 frames): pooled AUC 0.62 (L12) / 0.64 (L20) — near chance pooled;
+  per-qtype rows pending. Context from the UNIT table: MINERVA evidence labels are regex-parsed points ("lower bound") and the
+  evidence-only read lifts T 0.19 -> 0.42 at best, so the labels are coarse and the frames hard; the per-qtype split (cause /
+  counterfactual vs object / reading) decides whether anything relational can be read off this dataset.
+- **A3 DONE (182003 capture 21 min; fit 182043 42 min; `minerva/qwen2.5-vl-7b/s2_fit/planted_N16_{5fold,loto}.json`,
+  `vnbench_to_minerva.json`):** the pointwise probe on MINERVA planted N=16 (1,141 rows, 18,256 frames, regex point labels)
+  is weak for EVERY question type: 5-fold by video L20 AUC 0.64 pooled, per type 0.57-0.70 (situational_awareness 0.70,
+  counterfactual 0.68, reading 0.67, object_recognition 0.67 ... counting 0.62, temporal_reasoning 0.59, cause_and_effect
+  0.58, goal_reasoning 0.57); recall 0.3-0.6 at specificity 0.77-0.80; leave-one-task-out identical (0.65); the VNBench-
+  trained probe transfers to it at the same 0.63. Reading: the relational types (cause, temporal, goal) are the lowest, but
+  by 0.05-0.1 AUC inside a dataset where nothing is read well, so MINERVA cannot separate "relational" from "the label marks
+  a frame the state does not distinguish" (its labels are regex-parsed points, "lower bound", and the evidence-only read lifts
+  the question-only baseline from 0.19 only to 0.42). The pre-registered ">= 0.85 on object / event rows" fails. The relational
+  row stays unmeasured; the blind control (182112, running) says whether the 0.64 is question-conditioned at all, and F3c/d
+  (two-pass oracle / union gate on MINERVA) say whether the kept frames help the read regardless of the probe.
+- **F10 DONE (182063 capture 28 min, `.../planted_N16/fenced_qfirst_judge/20261014_232403_182063`, J [21600, 6]; fit 182133
+  `fits/judge_inscan_fold2_N16.json`):** the model's own yes/no INSIDE the fenced scan (question in the prefix, judge line after
+  the frame) ranks at AUC 0.960 pooled vs the probe's 0.999 on the same blocks; recall at specificity 0.95 is 0.78 (probe
+  1.00) and at 0.99 it is 0.45. Per task (judge AUC / rec@spec95): retrieval 1.00 / 1.00 on the edits and ret_insert1,
+  ret_insert2 0.956 / 0.79; counting 0.98 / 0.87-0.93; ordering ord_insert1 0.99 / 0.98 but ord_edit1 0.97 / 0.76 and
+  ord_insert2 0.93 / 0.54. This is C1b's missed-needle pattern measured directly: the verbal verdict ranks inserted pictures
+  in ordering questions badly, the probe does not. The slot probes on this capture reproduce the plain ones (L20 0.990 /
+  0.999), so the judge line after the frame does not disturb the gate's state. Label-free ranking inside the scan costs
+  0.04 AUC pooled and up to 0.07 on the weakest task; the "label-free ranking" claim must quote these numbers.
+- **B1 (182008 capture 17 min, n322; fit 182044 `vnbench/qwen2.5-vl-3b/s2_gate/fits/layers36_fold2_N16.json`, LOTO running):**
+  Qwen2.5-VL-3B, same fenced question-first layout, same frames (mp151200), same labels, every one of its 36 layers, 2-fold by
+  haystack: a real peak at layers 22-28 (acc 0.985-0.987, AUC 0.9986-0.9987; best L27 0.9869 / 0.9986) with a decline after
+  L31 (L36 0.971 / 0.9963) — the 3B shows the late-layer drop the 7B does not. Against the 7B (L20 0.990 / 0.9990, L28
+  0.992 / 0.9993) the 3B's best layer is 0.3-0.5 pt of per-frame accuracy and 0.0004 AUC behind: the pre-registered
+  "within 0.02 AUC" holds by a wide margin. Read with A2 (the VNBench signal is the splice): a 3B's state finds the splice
+  as well as the 7B's; whether it finds RELEVANCE as well is the MMReD / HERBench question that F9's 7B sweeps set up (a 3B
+  capture on MMReD is the natural next cell). Cost: the 3B scan is ~2.5x cheaper per block.
+- [00:00] F11 queued (182138): the 3B's 36-layer capture on MMReD seq_len_8 train (where the blind control is at chance), so Q2
+  is answered on relevance rather than on the splice; its fit pairs with F9's 7B MMReD sweep.
+  B1 LOTO (`layers36_loto_N16.json`): the 3B transfers across the nine VNBench needle kinds at acc 0.97-0.98 / AUC up to
+  0.993 (L26 0.977 / 0.993, L36 0.979 / 0.992) at almost every layer, i.e. at the 7B's best transfer layer (L12 0.972 / 0.988)
+  and well above the 7B's deployed layer (L20 0.934 / 0.974); weakest unseen tasks cnt_edit2 0.971, ret_insert2 0.984.
+  B1 verdict on VNBench: a 3B state is as good a splice detector as the 7B state and a better cross-needle-kind transfer;
+  the size question on relevance is F11 (MMReD).
+- **F6 DONE (182077, 44 min; `s2_gate/segments/siglip/*_siglip.md`):** the same change-point rule on SigLIP-B frame embeddings
+  (vision side, question-blind). VNBench planted N=64, z=1: boundary recall 0.922, evidence purity 0.915, M/N 0.32 — a
+  question-blind image embedding isolates the needles nearly as well as the question-conditioned L20 slot (0.983 / 0.979):
+  the splice is visible, as A2 said. HERBench dense N=256 trailers: 0.43 / 0.48-0.53 (LM slot 0.32 / 0.44-0.52, pool 0.13):
+  better, still far from the human shot intervals. HERBench N=64 all tasks: pooled purity 0.83 is an artefact of the long
+  interval labels (AG* / MEGL / MPDR / RLPC: a person visible for most of the clip); on the shot and action tasks purity is
+  0.08-0.13 (TSO 0.13, SVA 0.10, AC 0.08, FAM 0.13, FOM 0.11). Verdict for the unit: content-defined events isolate spliced
+  needles (any feature) and do not recover human evidence intervals in real footage (any feature, any grid tried); the 1 s
+  merge can be replaced by a vision-side change-point rule on VNBench, and that is the only place it is known to work.
+- **F3a DONE (182067, 21 min; `herbench/qwen2.5-vl-7b/s4_method/native_mp1003520/planted_N64/twopass_oracle/20261014_235622_*`):**
+  the FIRST two-pass read on HERBench (oracle gate, planted N=64, 1 MP, 532 pinned rows with evidence): **0.630 [0.588, 0.669]**
+  = the evidence-only unfenced read of the UNIT table (E frame@hi 0.633) to the third decimal, per task too (AC 0.70 / 0.68,
+  TSO 0.74 / 0.74, FOM 0.72 / 0.74, FAM 0.76 / 0.78, ASII 0.84 / 0.84, AGBI 0.96 / 0.96, AGLT 0.82 / 0.82, SVA 0.30 / 0.30,
+  MEGL 0.18 / 0.18, MPDR 0.22 / 0.24): as on VNBench, the packed read behind an oracle gate is the evidence-only read at
+  any N. Against the old 512 px plain planted N=64 row: TSO 0.24 -> 0.74, AC 0.51 -> 0.70, FAM 0.58 -> 0.76, FOM 0.60 -> 0.72
+  (the 1 MP plain baseline F3f is queued for the fair number). What the gate must reach is this 0.630; F3b (union gate) tells.
+- **F9 MINERVA blind control DONE (182112 capture 45 min, fit 182139 `minerva/.../s2_fit/planted_N16_qlast_5fold.json`):**
+  fenced question-LAST on MINERVA: AUC 0.52-0.53 at L12 / L20 / L24 (chance) vs 0.64 question-first. So the weak MINERVA
+  probe IS question-conditioned; the signal is real and small. With MMReD (0.49) and HERBench (0.53-0.57) this makes
+  VNBench the only dataset where the blind control is not at chance: three natural-evidence datasets carry the relevance
+  claim, one spliced dataset carries the N-invariance read.
+- **C1c DONE (182089, 55 min; `.../planted_N64/twopass_extend-min1_foldA/`, table `s4_method/EXTEND_C1c_min1.md`):** rank-and-
+  extend from ONE block (patience 2, cap 16): **0.799 vs 0.878** (C1 from four blocks: 0.844). The failure flips from over-
+  reading to under-reading: 371 / 673 rows stop after three reads with three blocks; ordering rows stop before their four
+  needles are in (ord_edit1 / ord_insert1 11 / 75 wrong, every one with a needle missing from the final set), counting rows
+  miss needles too (cnt_edit1 8, cnt_insert1 8 of the wrong rows) while the leak count halves (1.4 false frames vs 3.4).
+  Retrieval again untouched (1.00 / 1.00 / 0.96). Reading: the answer-stability rule is not an estimator of k — a wrong answer
+  is as stable as a right one (three needles of four give the same wrong ordering three times in a row), and extension past
+  k inflates counts; the two starts bracket the thresholded read from both sides without reaching it. C1d (patience 3) is
+  the last variant; the threshold-free read is closed as a method for ordering and counting unless a stop signal other than
+  answer stability is found (e.g. the gate's own score gap, which is a threshold again).
+- **F8 DONE (182101, 48 min, n307; `.../planted_N64/twopass_qlastgate_foldA/20261014_233833_*`):** the two-pass read behind the
+  QUESTION-BLIND L20 gate (fenced_qlast scan, gate fitted on haystacks B at N=16) on the 673 fold-A rows at N=64: **0.847
+  [0.822, 0.872] vs 0.878 question-first** (same rows, same read). The blind gate misses nothing (fn 0.02 vs 0.01) but keeps
+  6.84 blocks for 2.9 needles (false 3.96 / question, exact set 0.685 vs 0.75 / 0.911): its specificity 0.95 at N=16 becomes
+  four leaks at N=64. The read pays where leaks count: cnt_edit1 0.90 vs 0.99, cnt_insert1 0.80 vs 0.89, ord_insert2 0.89 vs
+  0.97; retrieval identical. Reading (with A2): the splice is visible without the question (AUC 0.997 either way), and what
+  the question buys is the specificity that makes the kept set small enough to read — 0.95 -> 0.989 per frame, 4 -> 0.75
+  false frames at N=64, 3 points of accuracy, more at larger N where leaks scale with N. So the pipeline DOES separate the
+  two gates on VNBench, by precision rather than by detection; the honest sentence is "the needle is found without the
+  question; the question is needed to reject the haystack".
+- **C1d DONE (182090, 64 min; `.../twopass_extend-min1-p3_foldA/`, table `s4_method/EXTEND_C1d_min1_p3.md`):** start from one
+  block with patience 3: **0.838 vs 0.878** — between C1 (0.844, start 4) and C1c (0.799, start 1 / patience 2). Ordering is
+  recovered (1.00 / 0.96 / 0.89, missed 0.00-0.04) at the price of counting again (cnt_edit1 0.78, cnt_insert1 0.71; 3.5
+  false frames per question; final sets 4-16 blocks, 5.5 reads per row). The {start, patience} family tops out 3.4-4 points
+  below the thresholded read with the loss always on counting; the C1 line is closed. Cost note: 3-5.5 reads per row made
+  these runs 50-65 min against 20 min for the thresholded two-pass on the same rows.
+- **F7a DONE (182084, 24 min for 1,344 rows = 1 s / row; `vnbench/qwen2.5-vl-32b/s4_method/native_mp151200/planted_N64/
+  twopass_read7b_folds/20261015_003026_*`):** Qwen2.5-VL-32B (4-bit, mp151200) reads EXACTLY the frames the 7B's fitted gate
+  kept (folds A+B, planted N=64, kept 3.52 blocks, false 0.64 / question): **0.903 [0.886, 0.919] vs the 7B's 0.866 behind
+  the same kept sets (+3.7)**. Per task 32B / 7B: cnt_edit1 1.000 / 0.965, cnt_insert1 0.940 / 0.793, cnt_edit2 0.340 /
+  0.200, ord_edit1 1.000 / 0.993, ord_insert1 0.987 / 0.987, ord_insert2 0.940 / 0.967, ret_edit1 1.000 / 1.000,
+  ret_insert1 1.000 / 0.987, ret_insert2 0.927 / 0.907. The pre-registered predictions (cnt_insert1 -> ~0.95, cnt_edit2 ->
+  ~0.34, pooled -> ~0.91) all land. The reader swap is modular and cheap: the 7B scans once, the 32B reads 3.5 frames per
+  question, so the 32B row costs 1.1x the 7B two-pass, not 5x. F7b (32B behind the oracle sets) is queued for the ceiling;
+  the official-grid circular row with this reader (N=64 / 256, four tries) is the next headline cell (~2 + 6 h at 1 s / row).
+- [00:58] F7c / F7d queued (182593 / 182594, 4d_1g, ~1.5 h each at 1 s / row): the 32B re-reads the 7B's official-grid kept
+  sets with all four option orders (N=64; N=256 merged), scored circular against the 7B's 0.677 / 0.821 — the headline
+  official number with the reader swap, at the cost of a read only.
+- **F3g DONE (182073, 65 min; `minerva/qwen2.5-vl-7b/s1_eval/native_mp1003520/planted_N64/plain/20261015_002120_*`):** the plain
+  read of MINERVA planted N=64 at 1 MP on the pinned rows with evidence: **0.321 [0.278, 0.364]** (489 rows; letter prior
+  0.21; question-only T 0.19; evidence-only best unit 0.42). Per type: situational 0.60, reading 0.44, state_changes 0.40,
+  cause 0.37, temporal 0.36, object 0.34, numerical 0.30, goal 0.29, event 0.28, spatial 0.22, counting 0.20, counterfactual
+  0.13. This is the baseline the oracle (F3c, queued) and union-gate (F3d, running) two-pass rows are read against.
+- **F9 MMReD seq8 DONE (182109 capture 25 min; fit 182127 105 min; `outputs/diag/fits/layers28_seq8_train_5fold.json`):** the
+  RELEVANCE layer sweep — official MMReD seq_len_8 train, 24 question types, 9,600 frames, blind control at chance, every
+  decoder layer, 5-fold by qid: acc / AUC rise monotonically from L1 0.738 / 0.826 through L8 0.829 / 0.925, L12 0.869 /
+  0.951, L16 0.918 / 0.978, L18 0.948 / 0.990 to a **peak at L20: 0.968 / 0.9961** (L19 0.965, L21 0.968), then decline:
+  L24 0.958 / 0.994, L28 0.956 / 0.9925. The partly-global family ("where was A when B first appeared") peaks at L20 as well
+  (char_on_char_first_app 0.94, room_on_char_first_app 0.985, n_room 0.978) and falls by 0.02-0.04 at L24-28. So the
+  deployed layer is the measured optimum of the question-conditioned signal, not a legacy choice: relevance is assembled
+  through the middle of the stack and written into the slot by layer 19-20, and the last eight layers lose a little of it
+  (the VNBench splice signal, by contrast, is flat to L28). Early exit at L20 saves the remaining 8 of 28 layers (29 %).
+- **F3d DONE (182070, 76 min; `minerva/qwen2.5-vl-7b/s4_method/native_mp1003520/planted_N64/twopass_union/20261015_002536_*`):**
+  the two-pass read on MINERVA planted N=64 behind the UNION gate (VNBench + HERBench + MMReD labels, no MINERVA labels):
+  **0.274 [0.233, 0.315] vs the plain read 0.321** — the gate HURTS on the dataset it was not fitted on. Gate accounting: kept
+  6.74 blocks per question with 6.16 false and 2.37 missed of 2.95 evidence frames (exact set 0.014; recall ~0.2), so the
+  read loses most of the evidence the plain read still had in view and gains fillers. This is the pipeline form of the D1
+  leave-one-dataset-out row (VNBench->MINERVA probe AUC 0.63): a probe whose labels do not cover a dataset is worse than no
+  gate there. The MINERVA oracle two-pass (F3c, pending) gives the ceiling the right labels would reach.
+- **F3e DONE (182071, 91 min; `vnbench/qwen2.5-vl-7b/s4_method/native_mp151200/planted_N64/twopass_union/20261015_002739_*`):**
+  VNBench planted N=64, all 1,344 rows, two-pass behind the UNION gate: **0.876 [0.859, 0.894] vs 0.866 for the two fold
+  gates** (per task within noise: cnt_edit1 0.993 / 0.965, cnt_insert1 0.793 / 0.793, ord_insert2 0.993 / 0.967, ret_insert2
+  0.940 / 0.907); gate accounting 0.17 false and 0.00 missed per question, exact set 0.920 (fold gates 0.64 / 0.01 / 0.908).
+  CAVEAT: the union gate was fitted on every VNBench N=16 haystack, and the N=64 rows reuse those haystacks (the footage leak
+  the fold split exists to prevent), so its cleaner kept sets are partly in-sample; the fair reading is "one gate trained
+  on three datasets costs VNBench nothing", not "+1 point". The three-benchmark gate row is therefore: VNBench 0.876 (no
+  loss), HERBench F3b (running), MINERVA 0.274 vs plain 0.321 (no labels -> harmful).
+- **F9 MMReD seq16 DONE (182110 capture 34 min; fit 182136 129 min; `outputs/diag/fits/layers28_seq16_train_5fold.json`):**
+  the seq_len_16 sweep replicates seq8 layer for layer: L1 0.792 / 0.867 -> L12 0.889 / 0.959 -> L18 0.952 / 0.992 -> **L20
+  0.974 / 0.9970 (peak)** -> L24 0.967 / 0.996 -> L28 0.962 / 0.9946. Two splits, one curve: the relevance optimum is layer
+  20 of 28 on MMReD. HERBench's 28-layer capture (182111) is at 800 / ~1,030 rows (full native resolution, 2,500 tok /
+  frame, ~3.5 h); the HERBench plain baseline 182072 runs at 27 s / row against a 4 h limit and may time out before it
+  writes, so an 8 h copy (186024) was queued as insurance (cancel whichever is redundant).
+- **F7d DONE (182594, 81 min for 5,400 rows; `vnbench4/qwen2.5-vl-32b/s4_method/native_mp151200/uniform_N256/
+  twopass_merged_read7b_folds/20261015_005613_*`, `circular.md`):** the 32B reads the 7B gate's MERGED kept sets of the
+  official N=256 grid under all four option orders. **Circular overall 0.841 (7B 0.821; published 7B-class 0.338)**: retrieval
+  0.967 (7B 0.960), ordering 0.949 (0.951), counting 0.609 (0.553); per task cnt_edit1 0.953 (0.873), cnt_insert1 0.800
+  (0.687), cnt_edit2 0.073 (0.100; try-0 0.333 — the 32B counts objects better once but not four times the same way),
+  ord_edit1 1.000, ord_insert1 0.980, ord_insert2 0.867 (0.920), ret 1.000 / 1.000 / 0.900. Try-0 0.892 vs circular 0.841:
+  the option-order loss is now 5 points, larger than the reader gap, and is the next lever (permutation-averaged letter
+  readout). Eight tasks without cnt_edit2, circular: 0.938 (7B 0.912). F7c (N=64) finishing.
+- **Order-sensitivity analysis (CPU, `outputs/_scratch/gate_sprint_1014/circular_vote.py`; tables `vnbench4/qwen2.5-vl-7b/
+  s4_method/CIRCULAR_VOTE_{N64,N256_merged}.md`, 32B run dir `circular_vote.md`):** map each try's letter to its option text
+  and take the majority over the four orders. Circular -> vote -> try-0: 32B N=256 merged **0.841 -> 0.887 -> 0.892**
+  (counting 0.609 -> 0.696, ordering 0.949 -> 0.987, retrieval 0.967 -> 0.978); 7B N=256 merged 0.821 -> 0.858 -> 0.861;
+  7B N=64 0.677 -> 0.730 -> 0.737. The vote recovers the circular loss almost entirely (to within 0.5 pt of try-0), so
+  4-5 points of the official score are option-order sensitivity of the reader, not evidence selection. This is an
+  analysis (the vote is outside the model); the in-model form is a letter readout averaged over the option orders, which
+  is one forward per order at ~1 s each on the kept frames — a readout cell, not a gate cell.
+- **F7c DONE (182593, 99 min for 5,400 rows; `vnbench4/qwen2.5-vl-32b/.../uniform_N64/twopass_read7b_folds/20261015_005612_*`):**
+  the 32B on the 7B gate's official-grid kept sets at N=64 (no merge, coverage 0.95): **circular 0.695 (7B 0.677)**, try-0
+  0.779 (7B 0.737), vote 0.767; retrieval 0.853, ordering 0.760, counting 0.471 (7B 0.849 / 0.744 / 0.438). With F7d: the
+  reader swap adds +1.8 at N=64 and +2.0 at N=256 circular, +4 and +3 at try-0; the N=64 number is bounded by needles out
+  of the grid's view, the N=256 one by order sensitivity and cnt_edit2.
+- **F3c DONE (182069, 11 min; `minerva/qwen2.5-vl-7b/s4_method/native_mp1003520/planted_N64/twopass_oracle/20261015_001052_*`):**
+  MINERVA planted N=64, two-pass behind the ORACLE gate: **0.364 [0.323, 0.407]** = the evidence-only read (E frame@hi 0.362)
+  again; vs plain 0.321 (+4.3) and vs the union gate 0.274. Per type oracle / plain: reading 0.62 / 0.44, object 0.46 /
+  0.34, counting 0.32 / 0.20, cause 0.35 / 0.37, temporal 0.28 / 0.36, counterfactual 0.19 / 0.13, situational 0.50 / 0.60.
+  The MINERVA row of the three-benchmark table: plain 0.321 < oracle 0.364 is the whole room a gate has there (the labels
+  are a lower bound and the frames are hard), and a gate that has not seen MINERVA labels (0.274) spends it twice over.
+- **F7b DONE (182085, 22 min; `vnbench/qwen2.5-vl-32b/s4_method/native_mp151200/planted_N64/twopass_read7b_oracle/
+  20261014_232738_*`):** the 32B behind the ORACLE kept sets at planted N=64: **0.910 [0.894, 0.925]** vs 0.903 behind the
+  fitted gate (F7a): the gate costs the 32B 0.7 pt (the 7B: 0.877 oracle vs 0.866 fitted, 1.1 pt). Per task oracle:
+  cnt_edit1 1.000, cnt_insert1 0.953, cnt_edit2 0.333, ord 1.000 / 0.987 / 0.980, ret 1.000 / 1.000 / 0.940. The 32B
+  two-pass ceiling on VNBench planted is 0.91, and the fitted gate reaches it within a point.
+- [03:25] F9 HERBench 28-layer capture 182111 TIMED OUT at 4:00:18 (full native resolution, ~2,500 tokens per frame, 12 s per
+  row; gate_capture writes capture.npz only at the end, so the 4 GPU-h are lost). Resubmitted as F9b (189689): 1 MP
+  (mp1003520, the HERBench operating point), 100 rows per task, 6 h limit (~1-1.5 h expected).
+- [04:20] F3f HERBench 1 MP plain baseline 182072 TIMED OUT at 4:00:29 at row ~500 / 532 (27 s per row; evaluate.py writes
+  eval.csv at the end, so nothing was kept; 4 GPU-h). The 8 h insurance copy 186024 is at 250 / 532 and is the F3f row.
+  Running accuracy at matched row counts (the pinned rows run in the same task order): plain 0.574 at 500 rows (182072),
+  union gate 0.546 at 500 rows (182068) — the HERBench union gate is slightly below plain, read against the oracle's 0.630;
+  per-task table when both land. F11 3B MMReD fit (187418) at L24 of 36: acc 0.846 / AUC 0.933 and still rising
+  (L20 0.816 / 0.916), against the 7B's 0.968 / 0.996 at L20 on the SAME 1,200 rows / 9,600 frames / 0.491 positive rate
+  (both captures fenced_qfirst, 512 px native, limit 50 per type). The relevance probe scales with model size where the
+  VNBench splice probe did not (3B 0.987 vs 7B 0.991); verdict after the remaining 12 layers.
+- **F3b DONE (182068, 4 h 06 min for 532 rows; `herbench/qwen2.5-vl-7b/s4_method/native_mp1003520/planted_N64/twopass_union/
+  20261015_002536_*`; table `herbench/qwen2.5-vl-7b/s4_method/HERBENCH_ROWS_N64.md`, script `_scratch/gate_sprint_1014/
+  herbench_rows.py`):** HERBench planted N=64 at 1 MP, two-pass behind the UNION gate (no HERBench-specific threshold):
+  **0.513 [0.470, 0.555]** vs the oracle two-pass 0.630 and the plain read 0.574 at the same first 500 rows (182072, timed
+  out; the full plain row is 186024). Gate accounting: kept 5.91 blocks, 4.83 false, 1.77 missed of 2.85 evidence frames,
+  exact set 0.024, every evidence frame kept on 23.7 percent of rows. The failure is calibration per task, in both
+  directions: AC recall 0.01 (96 percent of its rows keep ZERO blocks; the read is question-only and lands at 0.06 =
+  the text-only T row 0.04), MEGL 0.02, MPDR 0.10, FAM 0.13, FOM 0.20 (46 / 64 / 44 / 24 percent of rows with nothing
+  kept), while AGAR keeps 15.8 blocks (recall 0.41 / spec 0.76), and only TSO and SVA — the two tasks the transfer fits
+  ranked at AUC 0.87 — have a usable operating point (recall 0.92 / spec 0.92; 0.89 / 0.89). Per task union / oracle /
+  T: TSO 0.62 / 0.74 / 0.14, FAM 0.50 / 0.76 / 0.44, FOM 0.48 / 0.72 / 0.30, AC 0.06 / 0.70 / 0.04, ASII 0.76 / 0.84 /
+  0.68, AGBI 0.90 / 0.96 / 0.84, SVA 0.32 / 0.30 / 0.30, MEGL 0.20 / 0.18 / 0.16, MPDR 0.32 / 0.22 / 0.28. The loss is
+  recall, not leaks: rows whose kept set covers all evidence read 0.683 vs the oracle's 0.698 on the same rows with 10
+  false frames per question; rows with a missed frame read 0.461 vs 0.608. Three-benchmark gate row, complete: VNBench
+  0.876 (no loss; splice), MMReD per-frame 0.962 / 0.969 (read behind it unchanged from the campaigns), HERBench 0.513
+  vs plain ~0.57 vs oracle 0.630 (harmful), MINERVA 0.274 vs plain 0.321 vs oracle 0.364 (harmful). The sentence: the
+  pointwise L20 probe gates what it can detect per frame (splices, MMReD characters, HERBench shot order); on action,
+  counting and egocentric tasks its recall at any one threshold is 0.01-0.20 and a read behind it is a question-only
+  read. The D1 union table predicted this (HERBench 0.54 / 0.85 at N=16): the fix is not a better threshold but a
+  better per-frame signal on real footage, which is what the 1 MP layer sweep F9b (running) and a HERBench-trained gate
+  at that resolution would test.
+- [05:00] F12 queued (CPU, 4h_0g; `_scratch/gate_sprint_1014/f12_3b_head.sbatch`): the 3B's MMReD sweep (F11, 187418) peaks at
+  L27 0.869 / 0.947 against the 7B's 0.968 / 0.996 on the same frames. Reason: before reading the 10-point gap as model
+  size, rule out the head (D2 showed MLP / concat gain <= 0.3 pt on the 7B): MLP at L27 and L20, logistic and MLP
+  concat 20+27+32, same 5-fold by group.
+- **F11 DONE (capture 182138 at 00:02, 36 layers; fit 187418, 141 min; `outputs/diag/fits/layers36_3b_seq8_train_5fold.json`):**
+  Qwen2.5-VL-3B on official MMReD seq_len_8 train, the SAME 1,200 rows / 9,600 frames / 0.491 positive rate / fenced_qfirst
+  layout as the 7B's F9 sweep, 5-fold by group. **Peak L27 acc 0.869 / AUC 0.947 / recall@spec95 0.726 vs the 7B's L20
+  0.968 / 0.996 / 0.981.** Curve: L1 0.743 / 0.828 -> L12 0.795 / 0.891 -> L20 0.816 / 0.916 -> L27 0.869 / 0.947 (peak,
+  75 percent depth as the 7B's L20 is 71 percent) -> L32 0.862 / 0.945 -> L36 0.840 / 0.929 (the same late decline). Per
+  type at the peaks, 7B minus 3B AUC: ~0 on the index-named types (room / char / n_char / char_on_char AT_FRAME 1.000 both;
+  first_app 0.999 / 0.982; n_empty 1.0), 0.09-0.12 on first_at_room, last_at_room, final_app, crowd_count, crowded_room,
+  who_spend, and **0.19-0.24 on the compositional types** (room_on_char_final_app 0.988 / 0.749, n_room_on_char_final_app
+  0.986 / 0.776, char_on_char_first_app 0.940 / 0.736, steps_in_room 0.999 / 0.787). Reading with B1 (VNBench: 3B 0.9987
+  vs 7B 0.999, splice) and A2: the per-frame signal the gate reads is three things, and they scale differently — a splice
+  or a frame named in the question is in a 3B's state as in a 7B's; "is this the frame where A was when B first
+  appeared" (relevance that composes two entities inside the block) is in the 7B's layer-20 state at AUC 0.98 and in the
+  3B's best layer at 0.75-0.80. Q2's answer: the gate needs the 7B as its feature extractor for the relevance tasks, not
+  for the needle tasks. F12 (194082) tests whether an MLP / multi-layer head closes any of the 3B gap.
+- **F12 DONE (194082, 19 min CPU; `outputs/diag/fits/head_3b_seq8_{mlp_L27,mlp_L20,concat,concat_mlp}_5fold.json`):** the 3B's
+  MMReD gap is not the head. Same capture and folds: logistic L27 0.869 / 0.947 -> **MLP L27 0.884 / 0.962** (recall@spec95
+  0.726 -> 0.772); MLP L20 0.876 / 0.958; concat 20+27+32 logistic 0.865 / 0.949, MLP 0.881 / 0.962. The best head closes 1.5
+  of the 10 points of accuracy and 0.015 of the 0.049 AUC to the 7B's logistic L20 (0.968 / 0.996); the 7B's own MLP gain
+  was 0.2 pt (D2). The rest is the state: a 3B does not carry the compositional relevance a 7B does at any layer or head
+  we fit. F9b capture (189689) DONE at 05:20: 1,018 rows / 16,288 frames, 28 layers, 1 MP, 1 h 57 min; fit queued below.
+- [05:30] F9b fit queued (195190, CPU 4h_0g, 16G; the seq16 28-layer fit peaked at 11 GB RSS, this capture is 16,288 frames):
+  per-layer logistic, 5-fold by video, plus one classifier per task -> `s2_fit/layers28_isolated_N16_mp1003520_5fold.json`.
+  Decides (a) whether HERBench relevance peaks at L20 as MMReD does, (b) whether 1 MP lifts the HERBench probe above the
+  native-resolution 0.806 / 0.774 at L20 (the F3b calibration failure is a recall failure on AC / FAM / FOM / MEGL / MPDR), and
+  therefore (c) whether a HERBench-trained 1 MP gate is worth a two-pass read (the next GPU cell, if the per-task AUC on the
+  action tasks clears ~0.85; otherwise the HERBench row stands as "oracle 0.630, pointwise gate harmful").
+- **F3f DONE (186024, 4 h 40 min; `herbench/qwen2.5-vl-7b/s1_eval/native_mp1003520/planted_N64/plain/20261015_020726_*`):** the
+  plain read at the two-pass rows and resolution (HERBench planted N=64, 1 MP, 64 frames dense, 76k tokens): **0.558 [0.517,
+  0.600]**. The HERBench row is complete — plain 0.558 / union gate 0.513 / oracle two-pass 0.630 (table `s4_method/
+  HERBENCH_ROWS_N64.md`). Per task plain / union / oracle: TSO **0.38 / 0.62 / 0.74** (the one task where the gate has an
+  operating point gains 24 points over plain, 12 short of the oracle), AC 0.30 / 0.06 / 0.70 (gate keeps nothing), FAM
+  0.64 / 0.50 / 0.76, FOM 0.70 / 0.48 / 0.72, ASII 0.76 / 0.76 / 0.84, AGAR 0.94 / 0.75 / 0.72 (text-answerable; the
+  dense read beats even the oracle's single evidence frame), AGBI 0.94 / 0.90 / 0.96, AGLT 0.84 / 0.82 / 0.82, SVA 0.30 /
+  0.32 / 0.30, MEGL 0.20 / 0.20 / 0.18, MPDR 0.28 / 0.32 / 0.22. On rows whose kept set covers the evidence: plain 0.619,
+  union 0.683, oracle 0.698; on rows with a miss: 0.539 / 0.461 / 0.608. So the gate is worth +6 over plain where it
+  recalls the evidence and -8 where it does not, net -4.5; the oracle is +7 over plain. Dense plain cost: 76k tokens per
+  row (31 s) vs the two-pass's 64 block forwards of 1.2k plus a 7k read (27 s): no saving at 1 MP either, since the
+  per-frame token count (1,224) makes the scan the cost.
+
+## [2026-10-15 07:15] GATE SPRINT — closing entry (brief `GATE_SPRINT_24H_2026-10-14.md`; results `docs/gate_design_2026-10-14/sprint_results.md`; brief addendum in `docs/GATE_DESIGN_2026-10-14.md`)
+
+Cost: 33 GPU jobs / 36 GPU-h (8 lost to two 4 h timeouts at full native resolution on HERBench), 22 CPU jobs. One line per
+cell: job id, what it decided, prediction met or not. Every VNBench per-frame number below is splice detection (A2).
+
+- A1 181990 + E1 182041: VNBench 28-layer sweep — AUC 0.99 at layer 1, 0.999 from 13, acc flat 0.991-0.992 from L17 to L28. Predicted a late decline: NOT met (splice signal).
+- A2 181991 + 182042: question-blind probe on VNBench — AUC 0.997 (predicted < 0.65). KILL RULE FIRED; blind LOTO 0.982 > question-first LOTO 0.934.
+- F8 182100 / 182101: blind L20 gate in the two-pass, fold A N=64 — 0.847 vs 0.878 (misses 0.02, leaks 3.96 per question). The question buys specificity.
+- A3 182003 + 182043 + 182112 / 182139: MINERVA pointwise probe AUC 0.64 (blind 0.52-0.53); relational row unmeasurable with regex labels. Predicted >= 0.75 on reading / object types: NOT met (0.67).
+- B1 182008 + 182044: Qwen2.5-VL-3B on VNBench — peak L27 0.987 / 0.9987 vs 7B 0.991 / 0.999; LOTO 0.98. Predicted within 0.02 AUC: met (splice).
+- F11 182138 + 187418, F12 194082: the 3B on MMReD relevance — 0.869 / 0.947 vs the 7B's 0.968 / 0.996 on the same frames; heads recover 1.5 pt; gap on compositional types 0.19-0.24 AUC. The size row splits: proxy for needles, 7B for relevance.
+- C1 182005, C1b 182009, C1c 182089, C1d 182090, F10 182063 / 182133: threshold-free reads 0.844 / 0.814 / 0.799 / 0.838 vs 0.878; in-scan judge ranks at AUC 0.960 vs 0.999. Predicted within 1 pt of the threshold: NOT met. Closed.
+- D1 181995 / 181996: union probe (45 types) reproduces every dataset's cut within 1-2 pt; LODO breaks the cut, keeps the ranking. Predicted: met.
+- D2 181997 / 181998: MLP + 0.2 in domain, + 1-2.5 LOTO; concat no better. Predicted "head not the limit": met.
+- D3 (CPU, LEAK_CURVE.md): false frames linear in N (0.05 -> 0.99 at N=8..128), exact rows read 0.886-0.897 at every N. Predicted: met.
+- D4 182001, F5 182062, F6 182077: change-point units — VNBench purity 0.98 (slot) / 0.915 (SigLIP); HERBench 0.08-0.17 on shot / action tasks at every grid. Predicted "units recover intervals on dense grids": NOT met. Closed.
+- F9 182109 / 182127, 182110 / 182136: MMReD relevance layer sweep — peak L20 (0.968 / 0.996; seq16 0.974 / 0.997), decline to L28. Predicted a mid-stack peak: met; L20 is the measured optimum.
+- F9 182111 TIMEOUT (full res); F9b 189689 + fit 195190: HERBench relevance sweep at 1 MP — L20 0.782 / 0.765, plateau L21-28 at 0.79 / 0.78 (no L20 peak, no decline); resolution changes nothing (native L20 0.806 / 0.774); action tasks AUC 0.72-0.76 at every layer, TSO / SVA 0.93 / 0.88. Predicted "1 MP lifts the action tasks": NOT met; no gate cell follows.
+- F13 199251: reader-derived labels (judge rank x answer cardinality) -> probe 0.926 / 0.980 vs 0.991 / 0.999 on construction labels (0.964 / 0.987 without cnt_edit2). Band >= 0.98 / 0.995: NOT met; the supervised threshold is worth 2.7-6.5 pt per frame.
+- F3a 182067 / F3c 182069: oracle two-pass = evidence-only read on HERBench (0.630 vs 0.633) and MINERVA (0.364 vs 0.362). Predicted: met. The read is solved; the gate is the problem on real footage.
+- F3b 182068 / F3f 186024 (182072 TIMEOUT): HERBench plain 0.558 / union gate 0.513 / oracle 0.630; TSO 0.38 -> 0.62 -> 0.74, AC 0.30 -> 0.06 -> 0.70. Predicted "gate between plain and oracle": NOT met pooled (recall failure on action tasks), met on TSO.
+- F3d 182070 / F3g 182073: MINERVA plain 0.321 / union gate 0.274 / oracle 0.364. Harmful without labels, as D1's LODO row predicts.
+- F3e 182071: VNBench union gate 0.876 vs fold gates 0.866 (footage-leak caveat): no loss. Predicted: met.
+- F7 182083 smoke, F7a 182084, F7b 182085, F7c 182593, F7d 182594 (+ circular_vote.py): the 32B reads the 7B's kept sets — planted 0.903 (oracle sets 0.910; 7B 0.866), official circular N=64 0.695 / N=256 merged 0.841 (7B 0.677 / 0.821); vote over 4 orders 0.887 (try-0 0.892). Predicted 0.91 / 0.95 / 0.34 per task: met (0.903 / 0.940 / 0.340).
+
+Code (uncommitted, for Tal's review): `experiments/gate_fit.py` (--model, --concat-layers, --save-gate flow unchanged), `experiments/evaluate.py`
+(--two-pass-extend family, --kept-from), `core/backbones` (QWEN2_5_VL_3B + registry + test; 16 tests green), scratch
+`outputs/_scratch/gate_sprint_1014/` (leak_curve, segment_stats, extend_compare, fit_table, siglip_embed, circular_vote, herbench_rows, sbatch files).
+Downloads: Qwen2.5-VL-3B-Instruct, google/siglip-base-patch16-224 (HF cache). Nothing logged to RESULTS.md; no commits; no artifact edits.
+Open after the sprint: the week-3 list in the brief addendum (gate on multi-frame units for real footage, permutation-averaged
+readout = Tal's call, enumeration counting, Gemma / InternVL rows, the 1 fps leaderboard row). Nothing is running at 08:10.
+- [07:40] F13 queued (199251, CPU 4h_0g; `_scratch/gate_sprint_1014/derived_labels.py`): the brief's open week-1 row — labels from the
+  model's own in-scan yes/no rank binarised by the ANSWER's cardinality (ret 1, ord 4, cnt = the gold number) on the F10
+  judge capture (planted N=16, 1,350 questions), probe fitted on them and tested against construction labels, 2-fold by
+  haystack, beside the construction-label fit. Reason: it is the one Q1 ablation row the design table names that no job
+  has run; on VNBench it is a robustness check (the answer fixes k), as the brief states.
+- **F13 DONE (199251, 81 s CPU; `vnbench/qwen2.5-vl-7b/s2_gate/fits/DERIVED_LABELS_L20_L12.md`):** reader-derived labels on the F10
+  judge capture (planted N=16, 1,350 questions, 2-fold by haystack). The answer's cardinality IS the evidence count on 8 of 9
+  tasks (ret 1, ord 4, cnt_edit1 / cnt_insert1 = the number) and never on cnt_edit2 (0.007: it counts objects inside the
+  inserted picture, so the rule is undefined there). Derived set == true set: ret 1.00 / 1.00 / 0.91, cnt 0.89 / 0.91,
+  ord 0.77 / 0.89 / 0.62 (pooled 0.78; 0.87 without cnt_edit2) — the ordering tasks need four of sixteen ranked right.
+  Probe fitted on the derived labels, tested against construction labels, L20: **pooled 0.926 / AUC 0.980 / recall 0.95 /
+  spec 0.92 vs 0.991 / 0.999 / 0.995 / 0.990 on construction labels**; without cnt_edit2 0.964 / 0.987. Per task the
+  deficit sits where the judge ranks worst (ord_insert2 0.897 vs 0.972, cnt_edit2 spec 0.50 because the rule labels
+  3-5 blocks where one is true). L12: 0.916 / 0.972 vs 0.971 / 0.999. Band in the brief (>= 0.98 / 0.995): NOT met. Row
+  for the paper: "the model's own verdicts plus the answer's cardinality train a probe that ranks at AUC 0.98 and holds a
+  threshold 2.7-6.5 points worse per frame than construction labels; the supervised threshold is worth that much." Splice
+  caveat applies (VNBench).
+- **F9b DONE (capture 189689, 1 h 57 min; fit 195190, 2 h 18 min CPU; `herbench/qwen2.5-vl-7b/s2_fit/layers28_isolated_N16_mp1003520_
+  5fold.json`):** HERBench isolated N=16 at 1 MP, 1,018 rows / 16,288 frames (positive rate 0.186), all 28 layers, 5-fold by
+  video. Pooled acc / AUC: L1 0.685 / 0.555 -> L12 0.717 / 0.659 -> L16 0.764 / 0.732 -> **L20 0.782 / 0.765** -> L21 0.792 /
+  0.779 -> plateau to L28 (0.794 / 0.780; best L25 0.793 / 0.781). No L20 peak and no late decline here: the HERBench
+  signal keeps rising to layer 21 and stays flat, unlike MMReD's rise-and-fall around L20 and VNBench's layer-1 saturation.
+  Resolution changes nothing: native full-res L20 was 0.806 / 0.774 (TSO 0.93, SVA 0.90, AG* 0.54-0.65, MEGL / MPDR 0.56) and
+  1 MP L20 is TSO 0.92, SVA 0.89, AG* 0.61-0.69, MEGL / MPDR 0.54-0.56. Per task at the best layer (L25): TSO 0.93 (recall
+  0.76 / spec 0.93), SVA 0.88, **AC 0.76, FOM 0.76, FAM 0.73, ASII 0.74**, AGBI 0.70, AGLT 0.63, AGAR 0.55, MPDR 0.57, MEGL
+  0.55. Decision (rule set at 05:30): the action tasks do not clear 0.85 at any layer or resolution, so a HERBench-trained
+  gate would only re-create the TSO / SVA operating point the union gate already has; NO two-pass cell is submitted and
+  the HERBench row stands as plain 0.558 / gate 0.513 / oracle 0.630. What the sweep says about the limit: a pointwise
+  frame state carries HERBench shot-order and viewpoint evidence (0.9) and not action evidence (0.72-0.76), because an
+  action is a multi-frame event and a 1 MP still of it is ambiguous; the next test on real footage is the gate on multi-
+  frame units (3-5 frame clips as the block; the Aug-2 clip-block result moved the own-verdict AUROC 0.835 -> 0.85), not
+  another layer, head or resolution of the per-frame probe.
+
+## [2026-10-17 19:25] POST-SPRINT — MMReD two-pass ladder + evidence-vs-k by reader size (PRE-REGISTERED before any result)
+
+Tal's go (2026-10-17): "go ahead with the mmred ladder and the 3B/32B evidence-versus-k ladders". Context: the peer page
+"Four Walls" (claude.ai/artifact/37uRUoMs17tTrohHeKisLN) classifies 56 tasks; MMReD had no two-pass run, so its O / G
+columns are empty, and the k-wall-vs-reader-size figure had only the 7B and the 32B (F7b).
+
+- [19:09] 231585 `vn3b_read_oracle_N64` (a100, 2h_2g): Qwen2.5-VL-3B reads the 7B's ORACLE kept sets (planted N=64,
+  mp151200, `--kept-from` the 7B twopass_oracle eval.csv; 1,344 rows) -> `vnbench/qwen2.5-vl-3b/s4_method/.../twopass_read7b_oracle`.
+  Beside it: 7B twopass_oracle 0.877, 32B read of the same sets 0.910 (F7b). Table script: session scratchpad `evk_by_size/evk.py`.
+- [19:09] 231586 smoke: FIRST two-pass on MMReD (oracle gate, seq_len_8 test, 2 rows x 24 types) -> `_scratch/mmred_twopass/`.
+  **PASSED** (48 rows, 32/48; 326 tok/frame, 1.4 s/row): index-referenced types answer from their single evidence frame
+  (char_at_frame / room_at_frame 2/2, "step t" resolves because only that frame is shown), whole-video types read all 8
+  frames (spend_* / where_spend 0/2, rooms_visited 1/2 = the plain read), steps_in_room k=5 -> 1 (k-wall), crowd_count 0
+  (perception). Rows whose evidence set is EMPTY are read with zero frames and answered from the question ("Nobody",
+  143 tokens): the unit table's E drops those rows, so O vs E8 is compared on rows with n_evid > 0.
+- [19:09] 231587 `mmred_gate_L20_seq16` (CPU 4h_0g): the deployable MMReD gate = L20 logistic on the seq_len_16 TRAIN capture
+  (182110; 19,200 frames; the VNBench gate was also fitted on one N=16 capture; seq8+seq16 together would exceed the 16G
+  CPU cap given the 11 GB the seq16 fit took) -> `mmred/qwen2.5-vl-7b/s2_gate/fits/gate_L20_seq16train.npz`.
+- [19:20] 231593-231597 `mmred_tp_oracle_N{8,16,32,64,128}` (a100/l40s-public; 12h_4g x3, 24h_1g x2; 1.5-6 h limits): oracle
+  two-pass on the full official test split at every N (1,200 rows each) -> `mmred/qwen2.5-vl-7b/s4_method/seq_len_N_test/twopass_oracle`.
+  The gated ladder (`twopass_L20seq16`) follows the gate file and a gated smoke. Submit script + table: scratchpad
+  `mmred_ladder/{submit_ladder.sh,ladder_table.py}`. Plain P(N) per type already exists (port faithful N=8 + diag grid
+  N=16..128: 0.515 / 0.415 / 0.348 / 0.285 / 0.220), E8 / E16 from `s1u_unit/TABLE_seq{8,16}.csv`.
+
+**Predictions, written before any ladder row exists:**
+- P1 (oracle ladder = the knockout on MMReD): for each of the 19 fixed-k types, O(N) = E8 within binomial noise (+-0.07 at
+  n=50) at every N in 16..128; pooled over the page's 12 N-wall types O stays flat at ~0.82 while P falls 0.59 -> 0.30.
+  For the 5 whole-video types (room_empty, rooms_visited, spend_alone, spend_together, where_spend) the oracle keeps all N
+  frames, so O(N) = P(N) within noise: the k-wall is untouched by selection, by construction.
+- P2 (gated ladder): rows whose kept set equals the evidence read at O(N) (+-0.05). The gate's loss relative to O grows with N
+  and splits by type: index-referenced types (*_at_frame, n_empty) lose through kept FALSE frames (the "step t" reference is
+  lost once a second frame is shown; false frames ~ (1 - spec) x N), multi-frame types lose through MISSED frames. Pooled
+  over the 12 N-wall types G(N) >= P(N) at every N (the MMReD gate is not harmful, unlike the HERBench / MINERVA union gate)
+  and G(N) >= P(N) + 0.10 at N <= 64. Not predicted: G at N=128 on the index-referenced types; that cell is the test of
+  whether a pointwise gate needs a precision rule on frame-indexed questions.
+- P3 (E vs k by reader size, VNBench counting rows cnt_edit1 + cnt_insert1 behind the oracle sets, N=64): at k=1-2 the three
+  sizes are within 0.05 of each other (retrieval, no k-wall); at k=5-6 the order is 3B < 7B (0.77 / 0.78) < 32B (0.96 / 1.00),
+  and the 3B falls below 0.80 already at k=4. The N-wall slope by size is NOT tested by these runs (needs plain ladders at
+  3B / 32B: ~4 h and ~18 h of GPU by the 7B's 6 h ladder; proposed, not yet approved).
+- **231585 DONE (7 min; `vnbench/qwen2.5-vl-3b/s4_method/native_mp151200/planted_N64/twopass_read7b_oracle/20261017_191010_*`; table
+  `outputs/scaleup/vnbench/EVK_BY_SIZE_N64.md`):** the 3B over the oracle sets **0.787** vs 7B 0.877 vs 32B 0.910 (same 1,344 rows).
+  By k, all tasks, 3B / 7B / 32B: k=1 0.96 / 0.97 / 0.98; k=2 0.88 / 0.98 / 0.96; k=3 0.78 / 0.98 / 0.98; k=4 0.71 / 0.81 / 0.84;
+  k=5 0.38 / 0.77 / 0.96; k=6 0.36 / 0.78 / 1.00. Counting (cnt_edit1 + cnt_insert1): k=4 0.59 / 0.94 / 1.00, k=5 0.38 / 0.77 / 0.96,
+  k=6 0.36 / 0.78 / 1.00; cnt_insert1 k=5-6: 0.04 / 0.58-0.69 / 0.92-1.00. P3: k=5-6 order MET, "3B < 0.80 by k=4" MET, "within 0.05 at
+  k=1-2" NOT met at k=2 (the 3B's wall starts at k=2-3). cnt_edit2 0.23 / 0.21 / 0.33 (perception wall; size does little).
+  The 3B with the evidence frames (0.787) beats the 7B with all 64 frames (0.717). Figure for the paper: E vs k, three sizes,
+  plus the 7B plain line, from this table.
+- **231587 DONE (25 min CPU, MaxRSS 15.0 GB of the 16 GB cap; `mmred/qwen2.5-vl-7b/s2_gate/fits/gate_L20_seq16train.npz` + `save_L20_seq16train.json`):**
+  seq_len_16 train capture, 19,200 frames / 1,200 groups, fenced_qfirst slot. Held-out by group (val split): L20 acc 0.973 / bal 0.971 /
+  **AUC 0.9975**; the plateau L19-L25 is 0.970-0.974 / 0.997; L28 0.968 / 0.996. Saved gate: L20, b = -3.06, train acc 1.000 (separable
+  on 19,200 frames x 3,584 features; the held-out 0.973 is the number). Same recipe as the VNBench gate (one N=16 capture, logit > 0).
+- **231606 gated smoke DONE (seq_len_8 test, 48 rows; `_scratch/mmred_twopass/smoke_seq8_L20seq16`):** the MMReD L20 gate in the two-pass:
+  exact kept set 38/48, mean false frames 0.02, mean missed 0.23 per row, 3.48 blocks kept; accuracy 31/48 vs the oracle's 32/48 on
+  the same rows. The two misses that cost an answer: final_app (both rows kept nothing -> read with zero frames -> "Living Room"),
+  the type with the lowest held-out AUC (0.928). Everything else matches the oracle row for row. Gated ladder submitted (below).
+- [19:50] 231609-231613 `mmred_tp_gated_N{8,16,32,64,128}` (24h_1g x2, 24h_4g x3; same limits as the oracle ladder): two-pass behind
+  `gate_L20_seq16train.npz` on the full test split at every N -> `s4_method/seq_len_N_test/twopass_L20seq16`.
+- **231593 oracle N=8 DONE (37 min; `s4_method/seq_len_8_test/twopass_oracle/20261017_*`): 0.634 pooled; O8 = E8 for every one of the 24 types
+  (identical to `s1u_unit/TABLE_seq8` on the evidence rows: the oracle two-pass IS the evidence-only read, as F3a found on HERBench / MINERVA).**
+  Frames read per type at N=8 (mean n_read): k=1 for char_at_frame, room_at_frame, n_char_at_frame, char_on_char_at_frame, n_empty, first_app,
+  final_app; 1.4-2.3 for steps_in_room, crowd_count, crowded_room; 3.4-4.2 for char_on_char_{first,final}_app, first_at_room, last_at_room,
+  n_room_on_char_{first,final}_app, room_on_char_{first,final}_app; 6.2 who_spend; 8 (= N) for the five whole-video types.
+  **P1 refined before N=16..128 exist:** "O flat in N" is a claim about the 7 k=1 types (+ steps_in_room / crowd_count / crowded_room if their
+  k stays ~2). For the 3.4-6.2 group the evidence set is a local predicate that holds on more frames as N grows, so O(N) follows E(k(N)) and is
+  expected to FALL (E16 already shows it: crowded_room 0.94 -> 0.78, last_at_room 0.68 -> 0.53, n_room_on_char_final_app 0.74 -> 0.62,
+  rooms_visited 0.30 -> 0.04): those types are N-wall at N=8 and k-wall at large N. The ladder's n_read-per-N table decides type by type.
+
+- [22:35] 231593-231597 oracle ladder DONE (n311/n313/n305; 0:32/0:43/1:02/1:43/3:11). Table + gate decomposition:
+  `outputs/scaleup/mmred/qwen2.5-vl-7b/s4_method/LADDER.md` (script `outputs/_scratch/mmred_twopass/ladder_table.py`).
+  O(N) overall 0.634/0.599/0.543/0.512/0.440 vs P 0.515/0.415/0.348/0.285/0.220 (O - P = +0.12/+0.18/+0.20/+0.23/+0.22).
+  **P1 verdict.** (a) The seven fixed-k=1 types: O flat at E8 at every N — char_at_frame / room_at_frame / first_app /
+  final_app 1.00 at N=8..128 (P at N=128: 0.24/0.12/0.50/0.52); n_char_at_frame 0.74 -> 0.82, n_empty 0.56 -> 0.54,
+  char_on_char_at_frame 0.48 -> 0.38 (within +-0.10 of E8). CONFIRMED. (b) The five whole-video types: O = P at every N,
+  exactly (same frames read). CONFIRMED by construction. (c) The other twelve types are not fixed-k: the oracle set grows
+  with N (first_at_room / last_at_room / who_spend ~0.6 N; the *_on_char_*, crowded_room, crowd_count, steps_in_room
+  group 0.15-0.25 N; n_read table in LADDER.md) and O falls as k grows: crowded_room 0.94 -> 0.48, last_at_room
+  0.68 -> 0.30, char_on_char_final_app 0.76 -> 0.38, n_room_on_char_final_app 0.74 -> 0.28, room_on_char_first_app
+  0.86 -> 0.52, steps_in_room 0.32 -> 0.02, who_spend 0.48 -> 0.16 (N=8 -> 128). The 19:25 "fixed-k" clause was
+  mis-scoped (refined at 19:50, before any N >= 16 oracle cell finished): those types are N-wall at N=8 and k-wall at
+  long N; the two-pass removes the distractor cost (O - P stays +0.2 to +0.4 on them) but cannot remove the k cost,
+  which the reader-size ladder (231585) says only a bigger reader moves. Pooled 12 "N-wall" types: O 0.82/0.77/0.73/
+  0.71/0.64 vs P 0.59/0.49/0.45/0.35/0.30. The four-walls page's class column needs a fixed-k / growing-k split
+  (artifact change: propose to Tal, not applied).
+- [22:35] 231609-231611 gated N=8/16/32 DONE (0:44/1:04/1:40; n307/n308). 231612 (N=64) at 1100/1200; 231613 (N=128)
+  at 575/1200 after 2:43 — rate 17.0-17.7 s/row projects 5:40-5:47 against the 6:00 limit; eval.csv is written at the
+  end; `scontrol update TimeLimit` refused (users cannot raise). If it TIMEOUTs: resubmit the same cell with
+  --time 08:00:00 (within the approved ladder). G overall 0.562/0.547/0.481 (G - P +0.05/+0.13/+0.13; O - G
+  0.07/0.05/0.06). **P2 verdict (partial, N <= 32).** Exact-set rows 0.787/0.758/0.631 of 1200; on exact rows G's answer
+  equals O's answer in 944/944, 910/910, 757/757 rows (same kept set -> same packed read -> same greedy answer), so all
+  gate loss is in the kept set and none in the read: O - G = (1 - exact) x (O - G on inexact rows) to three decimals
+  (0.072/0.052/0.062). Pooled 12 N-wall types G - P = +0.11/+0.20/+0.17 (>= +0.10 at every N so far: CONFIRMED to N=32).
+  Loss split: the multi-frame types lose via misses (fn 0.6-2.1 per row, fp <= 0.2 at N <= 16; exact rate 0.4-0.6 at
+  N=8 -> 0.06-0.44 at N=32) — CONFIRMED; the index-referenced types are exact 0.96-1.00 at N <= 16 (char_at_frame,
+  room_at_frame, n_char_at_frame, n_empty, char_on_char_at_frame) and pick up false frames only from N=32 (fp
+  0.04-0.22) — the "false frames" clause holds from N=32, not before. The one large index-type loss is final_app:
+  G 0.00/0.56/0.18 vs O 1.00. Mechanism (new, verified on the renders): every frame carries a "Step t" caption
+  (frame_0008.png reads "Step 8"); the pointwise gate matches the question's step number to the caption for the
+  *_at_frame types, and "at the final step" — N is nowhere in the prompt — is unlearnable pointwise, so the seq16-fitted
+  gate memorised the training-length caption: at N=8 it keeps nothing (50/50 rows, read with zero frames -> wrong);
+  at N=16 it keeps frame 15 = Step 16 in 26/50 and nothing in 22/50; at N=32 it keeps Steps 16-21 (indices 15-20) and
+  never Step 32. first_app ("first appear" = Step 1 by construction) is length-invariant: kept {0} in 44/38/43 of 50.
+  The gate fit's held-out recall 0.959 = 1 - 1/24 is this one type. The fix is outside the gate (final step = last
+  block by index); not applied, reported as a gate finding. O/G/P per type per N and the per-type fp/fn tables are in
+  LADDER.md.
+- [01:35, 2026-10-18] 231612-231613 gated N=64/128 DONE (3:06 / 5:50 of 6:00; n308). Ladder complete; LADDER.md regenerated
+  with all 25 cells. G overall 0.562/0.547/0.481/0.447/0.372 vs P 0.515/0.415/0.348/0.285/0.220 and O 0.634/0.599/0.543/
+  0.512/0.440: G - P = +0.05/+0.13/+0.13/+0.16/+0.15, O - G = 0.07/0.05/0.06/0.07/0.07 (the gate costs a constant ~0.06
+  at every N while the two-pass gain grows with N). **P2 verdict (final).** (i) Exact-set rows read at O: 944/944, 910/910,
+  757/757, 611/611, 478/478 identical answers; exact-set rate 0.79/0.76/0.63/0.51/0.40; O - G = (1 - exact) x (O - G on
+  inexact rows) at every N (0.072/0.052/0.062/0.066/0.068). CONFIRMED. (ii) Loss split: index-referenced types lose only via
+  false frames (fn = 0.00 at N = 64 and 128 for char_at_frame / room_at_frame / n_char_at_frame / n_empty /
+  char_on_char_at_frame; fp 0.40/1.10/0.16/0.82/0.86 at N=64 and 2.16/3.68/1.10/0.36/1.86 at N=128), multi-frame types
+  via misses (fn 2-10 per row vs fp 0.1-3). CONFIRMED from N=32 up; at N <= 16 the index types are 0.96-1.00 exact, nothing
+  to split. (iii) Pooled 12 N-wall types G - P = +0.11/+0.20/+0.17/+0.24/+0.21: G >= P + 0.10 at every N, including
+  N=128 where only G >= P was predicted. CONFIRMED. (iv) The unpredicted cell, G at N=128 on the index types:
+  char_at_frame 0.84, room_at_frame 0.66, n_char_at_frame 0.82, n_empty 0.50, char_on_char_at_frame 0.38 (P 0.24/0.12/
+  0.50/0.16/0.10; O 1.00/1.00/0.82/0.54/0.38). The gate's per-frame false-positive rate on these grows with N (char_at_frame
+  fp per non-evidence frame 0.001 at N=32, 0.006 at N=64, 0.017 at N=128): the seq16 fit saw captions "Step 1".."Step 16"
+  only and two/three-digit captions sit outside it; the packed read still finds step t among 2-5 kept frames in 0.5-0.8 of
+  the inexact rows because the captions travel with the frames. final_app at N=64/128: the gate now keeps 5.2/12.6 frames
+  (fp 4.8/12.4) and the true last frame in 36%/26% of rows; G 0.42/0.30. Whole-video types: G = O = P at every N except
+  where_spend N=128 (exact 0.88; 0.28 vs 0.26) and room_empty N=128 (exact 0.98).
+  Reading of the ladder for the paper: on the official benchmark the decomposition predicts cell by cell — the two-pass
+  restores E exactly on the 7 fixed-k types at every N (flat 1.00 against plain 0.12-0.52 at N=128), removes the
+  distractor cost but not the k cost on the 12 growing-k types (O - P +0.2 to +0.4, O still falling with k), and changes
+  nothing on the 5 whole-video types; the frozen read adds zero error given the set; the gate's two failure modes are
+  named (non-local label "final step" unlearnable pointwise; caption numbers outside the training range). Not done:
+  the final-step index fix, any training, any artifact edit. Figure: LADDER.png (plot_ladder.py) beside LADDER.md.

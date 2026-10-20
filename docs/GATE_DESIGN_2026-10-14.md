@@ -293,13 +293,80 @@ positions, so the two-pass form (N question-conditioned block forwards, one join
 cnt_edit2 0.340 (7B 0.18 to 0.21); k >= 5 at 0.971 (7B 0.58 to 0.69). The inserted-image counting wall moves with reader size;
 counting objects inside images barely does.
 
+## Addendum, morning of 2026-10-15: what the 24 h sprint moved
+
+Numbers and run dirs: `docs/gate_design_2026-10-14/sprint_results.md` and `outputs/scaleup/STATE.md` from the entry
+"[2026-10-14 21:35] GATE SPRINT". Cost: 33 GPU jobs, 36 GPU-hours (8 of them lost to two 4 h timeouts on HERBench at full
+native resolution: gate_capture and evaluate.py write their outputs at the end), 22 CPU jobs.
+
+**Ladder cells (section 4) against their bands, and the unresolved items (section 7):**
+
+| cell | band | result | status |
+|---|---|---|---|
+| fenced_qlast artifact control, VNBench N=16 (week 1) | L20 AUC <= 0.70 | **AUC 0.996-0.997, acc 0.946-0.953; AUC 0.99 from layer 1** | KILL RULE FIRED: VNBench per-frame gate numbers describe splice detection; the question adds the last 2-4 points (and 3 points of read at N=64, 0.847 vs 0.878). Relevance evidence = MMReD / HERBench / MINERVA, whose blind controls are at chance |
+| kept-frame accounting + leak curve (1) | false frames linear in N; exact-set rows 0.89 at every N | 0.05 -> 0.99 false per question at N=8..128; exact rows 0.886-0.897; leaks on the inserted-picture tasks | met |
+| label-source table (1) | ranking AUC >= 0.85 per source | the model's own in-scan yes/no ranks at AUC 0.960 vs the probe's 0.999 (ord_insert2 0.93 / 0.54); union-label probe reproduces each dataset's operating point within 1-2 pt; reader-derived labels: probe AUC 0.980 vs 0.999, threshold 2.7-6.5 pt worse (F13) | met for ranking, not for the threshold |
+| gate-size row (2) | 3B AUC within 0.02 of the 7B | VNBench: 3B 0.9987 vs 0.999 (met; splice). **MMReD relevance: 3B best layer 0.869 / 0.947 vs 7B L20 0.968 / 0.996; MLP / multi-layer heads recover 1.5 of the 10 points; the gap sits on the compositional types (AUC 0.74-0.80 vs 0.94-0.99)** | split: a small proxy gates needles, the relevance gate needs the 7B |
+| SigLIP as a gate feature (2) | | not run as a probe feature; as a unit rule it isolates splices (purity 0.915) and no human interval (0.08-0.13 on shot / action tasks) | partial |
+| 1 fps leaderboard row (2) | | not run | open |
+| Gemma / InternVL gate rows (2) | | not run | open |
+| anchored relational cell (3) | | not run; the MINERVA relational row is unmeasurable with its regex point labels (pointwise AUC 0.64, blind 0.52) | open |
+| enumeration-format counting (3) | | not run; the 32B reader on the 7B's kept sets moves the inserted-image counting wall instead (cnt_insert1 0.79 -> 0.94, k >= 5 0.97) | open |
+| unresolved: blind arm near chance? | | NO (above) | resolved |
+| unresolved: reader-derived labels reproduce 0.989? | per-frame >= 0.98, AUC >= 0.995 | NO: judge rank x answer cardinality -> probe 0.926 / 0.980 pooled (0.964 / 0.987 without cnt_edit2, where the cardinality rule is undefined) vs 0.991 / 0.999 on construction labels (F13) | resolved: the supervised threshold is worth 2.7-6.5 points per frame |
+| unresolved: merge rule general form | | change-point units replace the merge on splices only; the 1 s merge stays | resolved against segmentation |
+| unresolved: HERBench native vs VNBench 151k confound | | HERBench re-captured at 1 MP for a 28-layer sweep: L20 0.782 / 0.765, plateau L21-28 0.79 / 0.78, per task identical to full resolution (TSO 0.92-0.93, SVA 0.88-0.90, MEGL / MPDR 0.55); action tasks 0.72-0.76 at every layer | resolved: not a resolution effect |
+
+**Cells the sprint added and what they decided.** (i) One probe + one threshold on the union of VNBench, HERBench and MMReD
+labels (45 types) reproduces each dataset's operating point within 1-2 points; leave-one-dataset-out breaks the threshold
+while the ranking survives: calibration is label coverage. (ii) Deployed, the union gate costs VNBench nothing (0.876 vs
+0.866 fold gates; footage-leak caveat) and is HARMFUL without usable labels: HERBench plain 0.558 / union gate 0.513 /
+oracle 0.630, MINERVA 0.321 / 0.274 / 0.364. On HERBench the failure is per-task recall at the shared threshold (AC keeps
+zero frames on 96 percent of rows, FAM / FOM / MEGL / MPDR recall 0.02-0.20), while on the one task with an operating point
+(TSO, recall 0.92 / spec 0.92) the gate takes plain 0.38 to 0.62 (oracle 0.74). (iii) The relevance optimum is layer 20
+of 28 on MMReD (seq8 and seq16 sweeps, monotone rise, decline to L28); the splice signal is flat from layer 13. (iv)
+Threshold-free reads (rank-and-extend on answer stability, with the probe's or the model's own ranking) top out 3.4-8
+points below the thresholded read; answer stability is not an estimator of k. Closed. (v) Label-free event units (change
+points on LM states or SigLIP) isolate splices and no human interval. Closed. (vi) The oracle two-pass equals the
+evidence-only read on every dataset and N (VNBench 0.877, HERBench 0.630 vs 0.633, MINERVA 0.364 vs 0.362): the read is
+solved; the gate is the whole problem on real footage. (vii) Reader swap: the 32B reading the 7B's kept frames at 1 s per
+row: planted 0.903 (7B 0.866), official circular N=256 0.841 (7B 0.821; published 7B-class 0.338); a majority vote over
+the four option orders recovers almost the whole circular loss (0.841 -> 0.887, try-0 0.892), so 4-5 points of the official
+score are the reader's order sensitivity (analysis only; the in-model form is a permutation-averaged letter readout).
+
+**What this changes in sections 3 and 6.** The claim sentence of section 6 is wrong as written: "holds its per-frame
+accuracy from N=16 to 256" is a VNBench result and therefore a splice-detection result. The honest form: "behind an oracle
+gate the frozen packed re-read recovers the evidence-only ceiling at every length on every dataset; a thresholded per-frame
+probe on the frozen model's layer-20 block state reaches that ceiling within 1 point where its per-frame recall is high
+(spliced needles; MMReD characters at 0.968 per frame; HERBench shot order) and is worse than the dense read where it is
+not (action, counting and egocentric tasks on HERBench; MINERVA). The probe's ranking crosses datasets and model sizes
+for needles; its threshold and its compositional relevance do not." Every VNBench gate sentence carries the splice caveat.
+The recommended design (section 3) stands as the pipeline; what changes is where its evidence comes from: MMReD and
+HERBench for the gate, VNBench for the read and the N-ladder.
+
+**Week-3 plan (the deadline is now ICML 2027, so the ladder has room; each GPU cell goes through the submit loop after
+Tal's OK):**
+
+1. (decided 08:00, F9b: the action tasks' per-frame AUC is 0.72-0.76 at every layer and resolution, so no HERBench-trained
+   gate cell; the HERBench row stands.) The next real-footage test is the gate on multi-frame units: 3-5 frame clips as the
+   block in the fenced scan, probe on the clip's block state, same labels (the Aug-2 clip-block result moved the own-verdict
+   AUROC 0.835 -> 0.85; the question is whether the probe moves from 0.75 toward the 0.9 it has on shot order). ~4 GPU-h.
+2. (done 07:55, F13: reader-derived labels rank at AUC 0.98 and hold a threshold 2.7-6.5 points worse; row for the paper.)
+3. Permutation-averaged letter readout on the kept frames (<= 2 GPU-h): four forwards with permuted options, average the
+   letter logits mapped to option text; this is a decoding rule, not an aggregator, so Tal decides whether it is in scope.
+4. Enumeration-format counting on the packed re-read (2 GPU-h) and the 32B as the paper's reader row.
+5. Backbone rows: Gemma-3-12B and InternVL3.5-8B gate fits at planted N=16 and a two-pass ladder (10 GPU-h).
+6. Writing: the three-benchmark table (plain / gate / oracle) is the paper's honesty row; the leak curve and the layer sweeps
+   are its figures; the splice control is a paragraph, not a footnote.
+
 ## Provenance
 
 Transfer fits: `outputs/scaleup/herbench/qwen2.5-vl-7b/s2_fit/vnbench_to_herbench.json` (181599),
 `outputs/scaleup/vnbench/qwen2.5-vl-7b/s2_gate/fits/herbench_to_vnbench.json` (181600),
 `outputs/scaleup/vnbench/qwen2.5-vl-7b/s2_gate/fits/mmred_to_vnbench.json` (181601); null-anchored verdict simulation
 `outputs/_scratch/gate_design_1014/nav_sim.py` on `s1u_unit/D_frame_lo/20261010_225007_D-frame_reslo/units.csv`.
-Literature: `docs/gate_design_2026-10-14/research_digest.md` (eight lenses, ids and verification level per paper);
+Sprint (2026-10-14/15): `outputs/scaleup/GATE_SPRINT_24H_2026-10-14.md` (brief), `docs/gate_design_2026-10-14/sprint_results.md`
+(results with run dirs), `outputs/scaleup/jobs.tsv` rows `gs_*`. Literature: `docs/gate_design_2026-10-14/research_digest.md` (eight lenses, ids and verification level per paper);
 panel: `docs/gate_design_2026-10-14/design_panel_critiques.md` and `design_panel_full.md`. Record numbers: STATE entries
 2026-10-11 01:40 / 15:45, 2026-10-12 09:30, 2026-10-13 12:30; DIAG D4 `outputs/diag/INDEX.md`; SELFGATE / QGATE /
 SOFTGATE / FIXEDK entries in `RESULTS.md` (2026-09-14 to 09-21).

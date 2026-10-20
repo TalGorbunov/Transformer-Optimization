@@ -251,7 +251,11 @@ def test_rope_index_lookup_through_wrappers():
 
 def test_registry_new_backbones():
     iv, gm = get_backbone("internvl3.5-8b"), get_backbone("gemma-3-12b")
-    assert set(BACKBONES) == {"qwen2.5-vl-7b", "qwen2.5-vl-32b", "internvl3.5-8b", "gemma-3-12b"}
+    assert set(BACKBONES) == {"qwen2.5-vl-7b", "qwen2.5-vl-32b", "qwen2.5-vl-3b", "internvl3.5-8b", "gemma-3-12b"}
+    small = get_backbone("qwen2.5-vl-3b")
+    assert small.model_id == "Qwen/Qwen2.5-VL-3B-Instruct" and small.probe_layers == tuple(range(1, 37)), "every one of the 36 layers is captured"
+    assert small.tokens_per_frame_512 == get_backbone(DEFAULT_BACKBONE).tokens_per_frame_512, "same vision tower and processor as the 7B"
+    assert small.delimiters == get_backbone(DEFAULT_BACKBONE).delimiters and small.rope == "mrope"
     assert iv.rope == "1d" and iv.image_attention == "causal" and iv.layer_types is None and iv.sep_tokens == 1
     assert "Qwen3" in iv.family, "the LM lineage is stated in the family string"
     assert gm.rope == "1d" and gm.image_attention == "bidirectional" and gm.layer_types == "config" and gm.sep_tokens == 1

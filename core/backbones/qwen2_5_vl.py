@@ -32,3 +32,9 @@ QWEN2_5_VL_7B = BackboneSpec(
 # spec is the 7B's with the model id swapped. probe_layers are the 7B's (28 layers; the 32B has 64) and are NOT a gate
 # layer for it: the D4 layer scan has not run on the 32B.
 QWEN2_5_VL_32B = replace(QWEN2_5_VL_7B, name="qwen2.5-vl-32b", model_id="Qwen/Qwen2.5-VL-32B-Instruct")
+
+# The 3B sibling (sprint B1, 2026-10-14, Tal's OK: does the gate need the 7B's state?): same vision tower and processor
+# (tokens per frame identical), a 36-layer / 2048-wide LM. Every decoder layer is a probe layer so the gate-layer
+# sweep is a CPU fit on one capture; no layer is a gate layer until that sweep has run.
+QWEN2_5_VL_3B = replace(QWEN2_5_VL_7B, name="qwen2.5-vl-3b", model_id="Qwen/Qwen2.5-VL-3B-Instruct",
+                        probe_layers=tuple(range(1, 37)))
