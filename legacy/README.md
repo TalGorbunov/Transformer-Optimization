@@ -13,7 +13,7 @@ legacy/
 │                   (incl. scripts/patch_importence/ — the old de-facto model runtime "gri")
 ├── models/         model.py (old ModelRuntime; DEFAULT_MODEL_ID is the 32B — known footgun)
 ├── runners/        all 254 sbatch/sh submit wrappers, every campaign era
-├── scripts/        pyc-only residue of the Jun-10 deletion (sources live in experiments/)
+├── scripts/        (listed 2026-07-29; the pyc residue was not carried over — no such dir, noted 2026-10-20)
 └── scratch_*.py    root one-off analyses (Jun 2026)
 ```
 
@@ -98,6 +98,50 @@ PYTHONPATH=legacy/v1 python legacy/v1/tests/test_fencing.py          # CPU parit
   relative to the repo root; prepend `legacy/v1/` and set `PYTHONPATH` if you resubmit one.
 - Custom `data/mmred_*` roots the v1 code reads live in `/rg/shocher_prj/tal.gorbunov/archive/data/`
   (symlinked from `data/` after the 2026-09-21 migration); the official benchmark is in
-  `/rg/shocher_prj/lab_data/mmred` (`data/mmred_hf`).
+  `/rg/shocher_prj/share/mmred` (`data/mmred_hf`; the admins renamed `lab_data` → `share` on 2026-10-15).
 - `outputs_legacy/` moved to `/rg/shocher_prj/tal.gorbunov/archive/outputs/outputs_legacy`
   (symlink left in place); `checkpoints/` links keep resolving.
+
+---
+
+# legacy/v2/ — frozen snapshot of the September–October 2026 code (2026-10-20)
+
+The third freeze. `v2/` holds, unchanged, the `core/` + `experiments/` + `sbatch/` + `tests/` of git
+tag `paper-state-2026-10-20`: the code behind every number on the Four Walls status page (the DIAG,
+SCALEUP, UNIT, VNBench and gate-sprint campaigns, 2026-09-22 → 2026-10-20), plus the one-off
+`scratch_records/` those campaigns ran from session scratch. The root is this tree with every closed
+direction removed (LoRA read, self-gate, unit judge, rank-and-extend, MLP heads, tau / log-N, D2 / D3,
+port checks) and the live scripts cleaned; `ARCHIVE_MAP.md` says what lives only here.
+
+```
+legacy/v2/
+├── core/              the package at the tag (fence, fastpath, prompt, mmred, metrics, model, backbones/, data/)
+├── experiments/       every entrypoint at the tag, incl. the retired train / self_gate / unit_judge / diag_table / _port_check
+├── sbatch/            the wrappers at the tag (incl. train, diag_d2 / d3 / tier1, migrate/)
+├── tests/             the CPU tests at the tag
+├── scratch_records/   the gate-sprint one-offs and the VNBench wave submit lines (README.md inside)
+└── ARCHIVE_MAP.md     retired entrypoints, retired flags of live scripts, outputs groups, what only runs from here
+```
+
+## Rules
+
+Same as above: **frozen, never edit, never delete.** New work happens in `core/` + `experiments/` +
+`sbatch/` at the repo root.
+
+## Running v2 code
+
+Every entrypoint inserts its own `parents[1]` (= `legacy/v2`) at the front of `sys.path`, so no
+`PYTHONPATH` is needed; `data/…` and `outputs/…` paths are relative to the repo root:
+
+```bash
+cd /home/tal.gorbunov/projects/Transformer-Optimization
+python legacy/v2/experiments/evaluate.py --two-pass-extend ...     # the retired rank-and-extend read
+python legacy/v2/tests/test_fence.py                               # CPU
+```
+
+- Environment: the same `.venv` (Python 3.11, torch 2.8.0, transformers 4.57.6, peft 0.17.1).
+- The copied `legacy/v2/sbatch/*.sbatch` call `python experiments/…` relative to the repo root and
+  would run the LIVE script; copy the wrapper and point it at `legacy/v2/experiments/…` before
+  resubmitting.
+- Retired outputs groups' run dirs moved to `/rg/shocher_prj/tal.gorbunov/archive/outputs/outputs_v1/`
+  on 2026-10-20 (symlinks left in `outputs/<group>/`; `ARCHIVE_MAP.md` §4).
