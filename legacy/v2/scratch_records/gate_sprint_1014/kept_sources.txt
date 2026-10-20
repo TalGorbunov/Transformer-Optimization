@@ -1,0 +1,3 @@
+A=outputs/scaleup/vnbench/qwen2.5-vl-7b/s4_method/native_mp151200/planted_N64/twopass_foldA/20261012_000829_faithful_fast_mp151200_twopass/eval.csv
+B=outputs/scaleup/vnbench/qwen2.5-vl-7b/s4_method/native_mp151200/planted_N64/twopass_foldB/20261011_232530_faithful_fast_mp151200_twopass/eval.csv
+O=outputs/scaleup/vnbench/qwen2.5-vl-7b/s4_method/native_mp151200/planted_N64/twopass_oracle/20261012_001808_faithful_fast_mp151200_twopass/eval.csv
