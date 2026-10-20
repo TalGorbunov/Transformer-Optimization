@@ -51,7 +51,6 @@ else:
     print('no eval summaries yet')
 PY
 echo "== Tier-1 comparison table -> outputs/diag/tier1_table.{csv,md}"
-python -u experiments/diag_table.py || true
 [ "${1:-all}" = "fits" ] && exit 0
 echo "== figures"
 python -u experiments/figs/diag_fig.py all-available --fits $F --out outputs/diag/fig || true
