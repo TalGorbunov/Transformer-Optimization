@@ -44,8 +44,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | # | status | commit | proof |
 |---|---|---|---|
 | R1 | green | `74a628f` | `diff -r` of core/ experiments/ sbatch/ tests/ vs legacy/v3/: empty (97 tracked files = 97 copied) |
-| R2 | green | (this commit) | goldens (30 evaluate + 6 capture + 9 probe scenarios) byte-equal in two check runs on two nodes (jobs 344193 n308, 344194 n312: 3/3 each); baseline suite 13/13 (job 344090) |
-| R3 | pending | | |
+| R2 | green | `9e4e19b` | goldens (30 evaluate + 6 capture + 9 probe scenarios) byte-equal in two check runs on two nodes (jobs 344193 n308, 344194 n312: 3/3 each); baseline suite 13/13 (job 344090) |
+| R3 | green | (this commit) | legacy/v3 vs root, one GPU: 4/4 cells IDENTICAL on (qid, raw, pred, kept) (jobs 344050, 344316, a100 n309); side A inside every stored interval |
 | R4 | pending | | |
 | R5 | pending | | |
 | R6 | pending | | |
@@ -119,3 +119,142 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 - Not pinned (known limits): real-model numerics (R3's parity job covers them), InternVL / Gemma paths of the
   scripts (covered by `tests/test_fastpath.py` / `tests/test_backbones.py` at the `core/` level only).
 - `core/attention.py` + `tests/test_attention.py` (drafted ahead for R10, job 344167 green) stay out of this commit.
+
+### 2026-12-09 R3 — three of four cells done (job 344050 hit its 4 h wall inside the fourth)
+- `vnbench_oracle` (150 rows): A vs B **IDENTICAL**; vs stored 177353: `kept` 150/150, `pred` 149/150, accuracy
+  0.853 vs stored 0.860 (inside the interval). `vnbench_gated` (150 rows): A vs B **IDENTICAL**; vs stored 177259:
+  `pred`, `correct`, `kept` equal on 150/150.
+- `mmred_gated`: side A finished, side B was cut by the wall. Rerun as **job 344316** (`CELLS=mmred_gated`,
+  a100-public, 12h_4g, 02:30:00). Its side B is `outputs/restructure/snapshots/e862f2e/` (a `git archive` of the
+  committed `core/` + `experiments/`, checked equal to the tree), so the working tree can move on while the GPU
+  queue is full (every GPU on every partition busy at 00:20).
+- R3's commit waits for that cell.
+
+### 2026-12-09 R4 — move the method block to core/method.py (applied, proofs submitted)
+- Before: `e862f2e`. Applied with a script (anchors: `OPTION_LETTERS = ` .. `def main() -> int:`): lines 89–434 of
+  `experiments/evaluate.py` moved verbatim to `core/method.py` (375 lines); `evaluate.py` is 491 lines and imports
+  the names from `core.method`; `probe_attention.py`, `tests/test_readout.py`, `tests/test_gate_model.py` import
+  from `core.method` instead of from the script. `diff` of the moved block against
+  `legacy/v3/experiments/evaluate.py:89-434`: empty (two trailing blank lines aside). pyflakes clean.
+- Proof jobs (cpu-amd, 4h_0g): **344318** `r4_units` (14 test files incl. `test_attention`), **344319**
+  `r4_golden` (the three golden tests, check mode).
+
+### 2026-12-09 working method from R5 on — draft trees, so proofs can queue while the next step is written
+- The CPU proof of one step takes 1–1.5 h of wall (almost all of it NFS reads: job 344090 used 2 min of CPU in
+  92 min) and the lab-wide CPU QOS (`4h_0g`) runs only ~32 cores at a time (`QOSGrpCpuLimit`). Each step is
+  therefore written in its own copy of `core/ experiments/ tests/ sbatch/` under `outputs/restructure/draft/rK/`
+  (untracked; `.venv`, `data`, `legacy`, `outputs` symlinked), stacked on the previous step's copy, and its tests
+  run there: `sbatch … --export=ALL,REPO_ROOT=<draft>,PYTHONPATH=<draft>,TESTS=… sbatch/tests.sbatch`
+  (`sbatch/lib/common.sh` already honours `REPO_ROOT`; `PYTHONPATH` makes `core` resolve to the draft before the
+  editable install).
+- The order of commits does not change: step K is copied into the working tree and committed only after step
+  K−1 is committed and K's proof is green, and the commit message states that the proof ran on a tree whose
+  `core/ experiments/ tests/` are byte-equal to the commit (`diff -r` empty). A failed proof still stops the
+  sequence; drafts stacked on it are discarded.
+- CPU test jobs now ask for 1 core and 8 G (measured MaxRSS < 4 G) so that more of them fit under the shared cap.
+
+### 2026-12-09 R5 — drafted (`outputs/restructure/draft/r5`), proofs queued
+- `core/backbones/runtime.py` takes `ModelRuntime`, `get_layers`, `text_config`, `get_rope_index_fn`,
+  `move_to_device` verbatim; `core/backbones/base.py` imports them from `.runtime` (the import cycle with
+  `core/model.py` is gone); `core/model.py` is a shim: re-exports the five names and keeps the Qwen-named
+  `load_runtime` / `special_ids` for `probe_hahn.py`, `tests/test_model.py`, `tests/test_backbones.py`.
+  Importers of the five names (evaluate, gate_capture, probe_attention, probe_hahn, `_diag_common`, three tests)
+  now import from `core.backbones.runtime`.
+- Proof jobs on the draft tree: **344330** `r5_golden`, **344331** `r5_units`.
+
+### 2026-12-09 R6 — drafted (`outputs/restructure/draft/r6`), proofs queued
+- `DatasetSpec` gains `frame_set` (None = one set), `resolve_split(split, config=, protocol=, n_frames=, unit=)`,
+  `skips_rows(split_name)`, `with_frame_set(frame_set)` (returns a copy: the registry object is no longer
+  mutated); `MMReD.resolve_split` handles `--config`; `VideoMCQ.skips_rows` = planted / isolated / evidence.
+- `experiments/_common.py`: `add_data_args / add_model_args / add_row_args`, `resolve_data -> DataSelection`,
+  `resolve_backbone`, `select_rows` (evaluate's four row budgets) + `rows_of_qtype`, `load_model`,
+  `new_run_dir`, `job_tag`, `write_config`. evaluate, gate_capture (now with `build_parser`) and probe_attention
+  use it. `RowWriter` and the git sha arrive with R8.
+- **Two things a reviewer should know.**
+  1. Regrouping the flags changes the ORDER of the keys in `config.json` (it lists `vars(args)`); keys and values
+     are unchanged. The golden comparator now compares `.json` files as parsed JSON (key order free, list order
+     not); every other file stays byte-compared, and no golden file is touched by R6.
+  2. `probe_attention.py` keeps two `spec.name == "mmred"` uses (which row builder, the default qtype) until R11
+     gives the specs `answer_prefix` / `answer_labels`; its two "needs --config / --n-frames" checks are gone
+     (the spec decides). `rows_per_stratum` (the brief's name for the photograph's stratum quota) is deferred to
+     the same step, when the two row builders merge.
+- New tests: `tests/test_common.py` (select_rows against a frozen copy of the pre-R6 block on 6 dataset/split
+  cases × 8 budgets, resolve_data, frame-set copy, load_model lookup, run dir), plus `resolve_split` /
+  `skips_rows` / `with_frame_set` cases in `tests/test_data.py` and `tests/test_data_videoqa.py`.
+- Proof jobs on the draft tree: **344332** `r6_quick` (the three new/changed test files), **344333**
+  `r6_golden`, **344334** `r6_units`. R4's own proofs: **344318** `r4_units` (running), **344329** `r4_golden`.
+
+### 2026-12-09 tooling — one-process test runner (`ONE_PROCESS=1`)
+- `/home` NFS is saturated tonight: `r4_units` spent 21 min inside its first test file with 10 s of CPU and 171 MB
+  read. A python start (torch + transformers from `.venv`) is most of a test job's wall time.
+- Added `sbatch/lib/run_tests.py` and the knob `ONE_PROCESS=1` on `sbatch/tests.sbatch`: all test files in one
+  interpreter, third-party imports paid once. Between files it drops every module that did not come from the
+  python environment and restores `sys.path` / `sys.argv` / cwd, so each file imports the repo afresh
+  (`tests/test_fence.py` puts `legacy/` first on the path and imports its own `experiments` package). The
+  per-file mode stays the default and the reference.
+- Cross-check of the runner itself: the R5 unit tests run both ways on the same tree, **344331** `r5_units`
+  (per file) and **344343** `r5_units1p` (one process).
+- R6 proofs resubmitted in one-process mode (the per-file jobs 344332–344334 were cancelled while pending):
+  **344344** `r6_units1p` (16 files incl. `test_common`), **344345** `r6_gold1p`.
+
+### 2026-12-09 R7 — drafted (`outputs/restructure/draft/r7`), proofs queued
+- `core/method.py` gains the entry points the row loop did inline: `make_reader`, `scan`, `read` (the former
+  `two_pass_read`, renamed as the plan names it), `one_pass`, `two_pass`, `oracle_keep`, `PassResult`, and
+  `SkipRow(reason, detail)`: a row a path cannot read raises it, and `reason` is the report's counter
+  (`gate_skip` / `layout_skip` / `too_long`). The order of the checks inside each path is the legacy one (dense:
+  encode → token bound → oracle labels; batched: oracle labels → forward), so a row that trips two conditions
+  lands in the same counter as before.
+- `experiments/evaluate.py` (519 lines, longest function 42): `build_parser` (argument groups), `plan_of(args)
+  -> EvalPlan`, `config_of`, `rows_of`, `run_row` (kept-from / dense / batched), `record_of` (shared head + the
+  path's own columns + `k`, `unit_eff`: the three column sets and their order are unchanged), `run_rows`,
+  `summarise` (+ `head_line`, `gate_line`, `accuracy_row`), `write_outputs`, and a 30-line `main`.
+- Deviation from the plan's sketch: `one_pass` and `two_pass` both return one `PassResult` dataclass (the plan
+  wrote `ReadResult` / `TwoPassResult`); the batched one-pass needs the gate's keep list and the tokens per frame
+  for `eval.csv`, which the bare `(text, logits, tokens)` tuple cannot carry.
+- New test `tests/test_method.py` (tiny model): plain `one_pass` == `read` of all frames; fenced arms give the
+  same answer dense and batched; `two_pass` == `scan` then `read`; gate callable; `merge_runs`; every `SkipRow`
+  reason incl. the dense check order; misuse raises `ValueError`.
+- CPU proofs (one-process mode, draft tree): **344346** `r7_units1p` (17 files), **344347** `r7_gold1p`.
+- GPU A/B (the R3 wrapper, `SIDE_B=outputs/restructure/draft/r7`, a100-public, 12h_4g, 03:30:00 each):
+  **344348** `parity_r7m` (`mmred_plain mmred_gated`), **344349** `parity_r7v` (`vnbench_oracle vnbench_gated`).
+  Preflight: 12h_4g had 2 free slots; every GPU busy at submit.
+
+### 2026-12-09 R8 — drafted (`outputs/restructure/draft/r8`); BEHAVIOUR CHANGE (labelled)
+What changes for a user of the scripts:
+- `evaluate.py` writes `eval.csv` row by row (`RowWriter`: append, flush, fsync); `--resume RUN_DIR` (the run's
+  own flags, no `--output`) keeps the rows on disk and runs the rest. The resumed files are byte-equal to an
+  uninterrupted run's: the loop walks the same samples in the same order, a row on disk is taken from the file,
+  and a row that was skipped before the kill is tried (and skipped) again, which rebuilds the skip counters.
+  `--resume` refuses a run whose `config.json` differs in any flag, a finished run (`report.txt` exists), and
+  rows that are not a prefix of this run's rows. The run dir is now created after the rows are loaded (a bad
+  `--qids-file` no longer leaves an empty run dir).
+- `gate_capture.py` appends each captured row to `rows.csv` (new file: qid, group, qtype, gold, n_frames,
+  evidence, tokens_per_frame) and its slot states to `states.f16`; `capture.npz` is assembled from the two at
+  the end (same arrays, same dtypes) and `states.f16` is removed. `--resume RUN_DIR` continues from them.
+- `config.json` of evaluate / gate_capture / probe_attention gains `git_sha` and `git_dirty` (tracked files
+  under `core/` or `experiments/` differ from HEAD), and `resume`; `--output` is no longer `required` by
+  argparse (exactly one of `--output` / `--resume` is, checked by `open_run_dir`).
+- No csv column is renamed or reordered; `eval.csv`, `summary.csv`, `report.txt` bytes are unchanged.
+Goldens: `config.json` of every evaluate / capture / photograph scenario is regenerated (new keys; the git keys
+are masked to `<GIT>`), and the capture scenarios gain `rows.csv`. Every other golden file must stay byte-equal:
+that is the check on the regeneration (`diff -r` of `tests/golden` before / after).
+New tests: `tests/test_resume.py` (kill after k rows via the per-row function, damage the tail, resume, compare
+with an uninterrupted run: 4 evaluate cases, 3 gate_capture cases; wrong flags / finished run / both flags
+exit), `RowWriter`, `git_state`, `open_run_dir` cases in `tests/test_common.py`.
+- Proof job so far: **344350** `r8_units1p` (17 unit files incl. `test_resume`). The golden regeneration + check
+  wait for a free slot of the CPU QOS (cap 10 submitted) and for R7 to be green.
+
+### 2026-12-09 R3 — GREEN
+| cell | rows | A vs B (qid, raw, pred, kept) | A vs the stored run | job |
+|---|---|---|---|---|
+| `mmred_plain` | 200 | IDENTICAL | pred 200/200; 0.435 vs 0.435 [0.365, 0.500] (156676) | 344050 |
+| `vnbench_oracle` | 150 | IDENTICAL | pred 149/150, kept 150/150; 0.853 vs 0.860 [0.800, 0.913] (177353) | 344050 |
+| `vnbench_gated` | 150 | IDENTICAL | pred, kept 150/150; 0.853 vs 0.853 [0.793, 0.907] (177259) | 344050 |
+| `mmred_gated` | 200 | IDENTICAL | pred, kept 200/200; 0.535 vs 0.535 [0.465, 0.610] (231609) | 344316 |
+- Run dirs: `outputs/restructure/parity/20261208_202426_344050/` (three cells; the fourth was cut by the 4 h wall)
+  and `outputs/restructure/parity/20261209_002222_344316/` (`mmred_gated`; side B = a `git archive` snapshot of
+  `e862f2e`, byte-equal to the tree's `core/` + `experiments/`). Both on a100-public n309.
+- The instrument is deterministic on one GPU (A/A identical on 700 rows), so R7's A/B can demand row identity.
+  The stored anchors also reproduce row for row on three cells; the one differing row of `vnbench_oracle` is
+  against a run from another node (bf16 drift), inside the interval.
+- Sizing for later A/B jobs: ~35 min per side at tonight's `/home` load; two cells per job fit a 3.5 h wall.

@@ -5,4 +5,4 @@ log: `STATE.md`. This group holds proofs, not results: no number here is a repor
 
 | experiment | canonical run | headline |
 |---|---|---|
-| (none yet) | | |
+| R3 parity, legacy/v3 vs root (A/A) | `parity/20261208_202426_344050/`, `parity/20261209_002222_344316/` | 4/4 cells IDENTICAL row for row (700 rows); side A inside every stored interval |
