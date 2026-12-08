@@ -1,0 +1,5 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+0004671,steps_in_room,0,number,1,Peace bookstancesŘ,,0,0,,,,143,,,
+0003625,first_app,0,room,Garden,Peace bookstancesŘ,,0,0,,,,141,,,
+0004515,who_spend,0,person,Daniel,Peace bookstancesŘ,,0,0,,,,143,,,
+0004694,steps_in_room,0,number,5,Peace bookstancesŘ,,0,0,,,,144,,,

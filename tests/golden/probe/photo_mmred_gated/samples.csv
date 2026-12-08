@@ -1,0 +1,3 @@
+qid,qtype,N,k,gold,seq_tokens,margin,pred_label,first_token_correct
+0004694,steps_in_room,8,5,5,293,-0.1845,1,0
+0004671,steps_in_room,8,1,1,292,0.0404,1,1

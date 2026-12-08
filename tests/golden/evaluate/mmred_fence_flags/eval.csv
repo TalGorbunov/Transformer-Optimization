@@ -1,0 +1,8 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+0003625,first_app,8,room,Garden,PeaceZX Hamburg(rank,,0,0,,,,285,,,
+0003818,char_at_frame,8,room,Bathroom,PeaceZXארוח Canucks,,0,0,,,,287,,,
+0004253,n_char_at_frame,8,number,0,PeaceZX Hamburg(rank,,0,0,,,,293,,,
+0004515,who_spend,8,person,Daniel,PeaceZX Hamburg(rank,,0,0,,,,287,,,
+0004671,steps_in_room,8,number,1,PeaceZXארוח Canucks,,0,0,,,,287,,,
+0004706,rooms_visited,8,number,1,PeaceZXארוח Canucks,,0,0,,,,285,,,
+0004764,crowd_count,8,number,2,PeaceZX Hamburg(rank,,0,0,,,,294,,,

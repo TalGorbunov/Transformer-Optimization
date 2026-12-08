@@ -1,0 +1,6 @@
+=== ATTN PHOTO arm=gated vnbench/planted_N8_test qtypes=['ret_insert1', 'ret_insert2', 'ret_edit1', 'ord_insert1', 'ord_insert2', 'ord_edit1', 'cnt_insert1', 'cnt_edit1', 'cnt_edit2'] layers=[2] samples=2 (skips: {}) ===
+  cnt_edit1        k=2   L2   evid 0.3783  nonevid 0.0000  other 0.6217  (head-mean, n_rows=4)
+  ret_edit1        k=1   L2   evid 0.2322  nonevid 0.0000  other 0.7678  (head-mean, n_rows=4)
+  headscan top: L2_h0 1.0000, L2_h1 1.0000, L2_h2 1.0000, L2_h3 1.0000
+  first-token cnt_edit1        acc 0.000  median margin -0.188  n=1
+  first-token ret_edit1        acc 0.000  median margin -0.031  n=1

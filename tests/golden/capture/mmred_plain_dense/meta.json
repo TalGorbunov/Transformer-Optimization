@@ -1,0 +1,23 @@
+{
+ "arm": "plain",
+ "layout": "paper",
+ "fenced": false,
+ "dataset": "mmred",
+ "backbone": "qwen2.5-vl-7b",
+ "split_name": "seq_len_8_test",
+ "config": "seq_len_8",
+ "protocol": null,
+ "n_frames": null,
+ "split": "test",
+ "hs_layers": [
+  2
+ ],
+ "frame_set": null,
+ "max_pixels": 0,
+ "path": "dense",
+ "frames": 16,
+ "pos_rate": 0.375,
+ "rows": 2,
+ "rows_first_app": 1,
+ "rows_steps_in_room": 1
+}

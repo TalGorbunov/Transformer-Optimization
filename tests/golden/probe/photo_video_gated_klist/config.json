@@ -1,0 +1,38 @@
+{
+ "dataset": "vnbench",
+ "backbone": "qwen2.5-vl-7b",
+ "data_root": "<TMP>/vnbench",
+ "config": null,
+ "protocol": "planted",
+ "n_frames": 8,
+ "split": "test",
+ "qtypes": [
+  "ret_insert1",
+  "ret_insert2",
+  "ret_edit1",
+  "ord_insert1",
+  "ord_insert2",
+  "ord_edit1",
+  "cnt_insert1",
+  "cnt_edit1",
+  "cnt_edit2"
+ ],
+ "k_list": [
+  1,
+  2
+ ],
+ "limit": 1,
+ "seed": 0,
+ "arm": "gated",
+ "layers": [
+  2
+ ],
+ "max_pixels": 0,
+ "max_seq_tokens": 60000,
+ "no_block_csv": false,
+ "model": null,
+ "output": "<TMP>/out/photo_video_gated_klist",
+ "cond": "base",
+ "rows": "planted_N8_test",
+ "model_id": "Qwen/Qwen2.5-VL-7B-Instruct"
+}

@@ -43,8 +43,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 
 | # | status | commit | proof |
 |---|---|---|---|
-| R1 | green | (this commit) | `diff -r` of core/ experiments/ sbatch/ tests/ vs legacy/v3/: empty (97 tracked files = 97 copied) |
-| R2 | pending | | |
+| R1 | green | `74a628f` | `diff -r` of core/ experiments/ sbatch/ tests/ vs legacy/v3/: empty (97 tracked files = 97 copied) |
+| R2 | green | (this commit) | goldens (30 evaluate + 6 capture + 9 probe scenarios) byte-equal in two check runs on two nodes (jobs 344193 n308, 344194 n312: 3/3 each); baseline suite 13/13 (job 344090) |
 | R3 | pending | | |
 | R4 | pending | | |
 | R5 | pending | | |
@@ -68,3 +68,54 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
   `0dc2110`); wrote the two campaign groups' `CAMPAIGN_BRIEF.md` / `STATE.md` / `INDEX.md`.
 - Proof: `diff -r -x __pycache__ -x '*.submitted' <tree> legacy/v3/<tree>` empty for all four trees; 97 tracked
   files, 97 files copied. **GREEN.**
+
+### 2026-12-08 R2 — characterisation tests (in progress)
+- Before: `74a628f` (R1). Baseline CPU suite on untouched code: job 344032 (`-p cpu-amd --qos=4h_0g`).
+- Cluster changes found: sbatch now needs `--nodes=1` on every submit, and CPU jobs must go to `-p cpu-amd` with
+  `--qos=4h_0g` (the `l40s-shared` header of `sbatch/tests.sbatch` is rejected). Both are passed on the command
+  line for now; the wrapper headers and the skill are corrected at R13 / R15.
+- Writing: `tests/_golden.py` (tiny random Qwen injected through `bb.load_runtime`, two synthetic data roots, byte
+  comparison), `tests/test_evaluate_golden.py` (30 scenarios), `tests/test_capture_golden.py` (6),
+  `tests/test_probe_golden.py` (9: 6 photograph + 3 flip probe), fixture `tests/golden/fixtures/` (28 real MMReD
+  seq_len_8 test rows, 4 of each of 7 qtypes). Golden-writing job 344041.
+
+### 2026-12-08 R3 — parity wrapper (job submitted early; the code under test is untouched by R2)
+- Wrote `sbatch/parity.sbatch` + `sbatch/lib/parity_diff.py`, qids files `sbatch/lib/splits/qids_parity_mmred_seq8.txt`
+  (200) and `qids_parity_vnbench_foldA.txt` (150). Dry-run printed the eight intended commands.
+- Job submitted on `a100-public` (the stored anchors' GPU type: 156676 n311, 177259 n309, 231609 n307),
+  `--qos=12h_4g --time=04:00:00`: **job 344050**, run dir `outputs/restructure/parity/<stamp>_344050/`.
+
+### 2026-12-08 R2 — first golden run (job 344041) and what it showed
+- Job 344041 (cpu-amd n306, 1 h wall): `test_evaluate_golden` wrote 30 scenarios, `test_capture_golden` wrote 6,
+  then the job hit TIMEOUT inside `test_probe_golden` (every python start costs minutes on `/home` today). No test
+  failed. Probe goldens resubmitted alone: **job 344157** (`golden_probe`, 3.5 h wall).
+- Baseline suite 344032 hit TIMEOUT at 40 min after four files (all passing); rerun as **job 344090** (13 original
+  test files, 3 h wall).
+- Reading the goldens found a coverage hole: the synthetic fitted gate (random weights, mu 0, sd 1) kept **zero**
+  blocks in all four `--gate-npz` scenarios, because a random model's slot states are nearly one vector. Fixed in
+  the test only: the gate is now standardised on a `gate_capture` of the same rows (one gate per dataset), so
+  about half the blocks are kept. The run-1 goldens are saved outside the repo (session scratchpad
+  `golden_run1/`); the rewrite **job 344161** (`golden_eval2`) doubles as the first repeat for the 26 unchanged
+  scenarios (they must come back byte-equal to run 1).
+- Root `core/` and `experiments/` are still untouched.
+
+### 2026-12-08 R3 — parity job 344050, first cell
+- `mmred_plain` (200 rows): A (legacy/v3) vs B (root) **IDENTICAL** on (qid, raw, pred, kept); against the stored
+  run 156676, `pred` and `correct` equal on 200/200 rows (0.435 on these rows, inside the stored interval). About
+  35 min per side at today's load speed, so the 4 h wall may cut the fourth cell; if so it reruns with `CELLS=`.
+
+### 2026-12-09 R2 — GREEN
+- Goldens written from untouched code: evaluate 30 scenarios (jobs 344041 / 344161), capture 6 (344041), probe 9
+  (344157, 19 min alone). 190 files, 1.1 MB under `tests/golden/`.
+- Proof "two runs byte-equal": check-mode runs of all three golden tests, **job 344193 (n308)** and **job 344194
+  (n312)**: `TESTS PASSED 3/3` each (65 min each). With the writing runs on n306 / n307 / n322 that is four nodes;
+  the 26 evaluate scenarios untouched by the gate fix were already byte-equal between run 1 (n306) and the
+  rewrite (n322).
+- Baseline: the 13 original test files pass on untouched code (job 344090, 92 min).
+- What the goldens pin: every file of the run dir of each scenario (`config.json`, `eval.csv`, `summary.csv`,
+  `report.txt`, `capture.npz` digest, `mass.csv`, `pairs.csv`, …) after normalising the temp root, the repo root
+  and the run stamp. The model is a tiny random Qwen2.5-VL injected by patching `bb.load_runtime`, so any script
+  that loads the model another way fails the test (that is the contract R5–R11 must keep).
+- Not pinned (known limits): real-model numerics (R3's parity job covers them), InternVL / Gemma paths of the
+  scripts (covered by `tests/test_fastpath.py` / `tests/test_backbones.py` at the `core/` level only).
+- `core/attention.py` + `tests/test_attention.py` (drafted ahead for R10, job 344167 green) stay out of this commit.

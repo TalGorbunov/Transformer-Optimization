@@ -1,0 +1,6 @@
+=== HAHN PROBE (official rows; seq_len_8_test; qtypes=['steps_in_room']; arms=['gated']; hs_layers=[3]; pairs=2; too_long=0) ===
+[steps_in_room] pairs 2 skip 2 gold-hist 1:1 2:1
+[render canary] base frames pixel-identical to stored renders: 16/16
+  steps_in_room    gated   L 3 final   median dnorm 0.02795  (iqr 0.02215-0.03376, n=2)
+  steps_in_room    gated   L 3 slot_t  median dnorm 0.00118  (iqr 0.001027-0.001334, n=2)
+  margin steps_in_room    gated   median base -0.102  flip-changes-pred 0.50  n=2

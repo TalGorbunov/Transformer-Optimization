@@ -1,0 +1,10 @@
+FAITHFUL dataset=mmred split=seq_len_8_test regime=full res=default frames=native max_pixels=default path=fast tokens_mean=287 backbone=qwen2.5-vl-7b layout=question-first fence=True gate=none read=one-pass readout=generate n=4 parse_fail=4 (1.000) gold_mismatch=0 gate_skip=0 layout_skip=0 too_long=0 no_evidence=0
+OVERALL acc 0/4 = 0.000  [0.000, 0.000]
+  first_app: 0/1 = 0.000
+  steps_in_room: 0/2 = 0.000
+  who_spend: 0/1 = 0.000
+  atype number: 0/2 = 0.000
+  atype person: 0/1 = 0.000
+  atype room: 0/1 = 0.000
+  numeric<=16: n=2 acc=0.000
+  numeric>16: n=0

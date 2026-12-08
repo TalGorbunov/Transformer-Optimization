@@ -1,0 +1,4 @@
+qid,qtype,N,k,gold,seq_tokens,margin,pred_label,first_token_correct
+hay01_ret_edit1,ret_edit1,8,1,A,203,-0.0239,C,0
+hay01_ord_edit1,ord_edit1,8,4,B,203,-0.1921,C,0
+hay01_cnt_edit1,cnt_edit1,8,2,C,203,0.0186,C,1

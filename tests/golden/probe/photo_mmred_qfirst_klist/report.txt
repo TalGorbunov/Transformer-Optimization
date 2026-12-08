@@ -1,0 +1,12 @@
+=== ATTN PHOTO arm=qfirst mmred/seq_len_8_test qtypes=['steps_in_room', 'crowd_count'] layers=[1, 2] samples=4 (skips: {}) ===
+  crowd_count      k=1   L1   evid 0.0605  nonevid 0.4206  other 0.5189  (head-mean, n_rows=4)
+  crowd_count      k=1   L2   evid 0.0604  nonevid 0.4205  other 0.5191  (head-mean, n_rows=4)
+  crowd_count      k=2   L1   evid 0.1206  nonevid 0.3605  other 0.5190  (head-mean, n_rows=4)
+  crowd_count      k=2   L2   evid 0.1202  nonevid 0.3609  other 0.5189  (head-mean, n_rows=4)
+  steps_in_room    k=1   L1   evid 0.0615  nonevid 0.4311  other 0.5074  (head-mean, n_rows=4)
+  steps_in_room    k=1   L2   evid 0.0617  nonevid 0.4308  other 0.5075  (head-mean, n_rows=4)
+  steps_in_room    k=2   L1   evid 0.1232  nonevid 0.3695  other 0.5073  (head-mean, n_rows=4)
+  steps_in_room    k=2   L2   evid 0.1230  nonevid 0.3697  other 0.5073  (head-mean, n_rows=4)
+  headscan top: L1_h0 0.6474, L2_h0 0.5897, L1_h2 0.5833, L1_h1 0.5769, L2_h2 0.5256, L2_h3 0.5000, L1_h3 0.4872, L2_h1 0.4615
+  first-token crowd_count      acc 0.500  median margin -0.003  n=2
+  first-token steps_in_room    acc 0.500  median margin +0.027  n=2

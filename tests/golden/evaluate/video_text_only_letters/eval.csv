@@ -1,0 +1,7 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+hay02_ord_edit1,ord_edit1,0,,C,,A,0,1,0.340,,,59,,,
+hay01_ret_edit1,ret_edit1,0,,A,,A,1,1,0.361,,,59,,,
+hay02_ret_edit1,ret_edit1,0,,B,,A,0,1,0.361,,,59,,,
+hay02_cnt_edit1,cnt_edit1,0,,D,,A,0,1,0.348,,,59,,,
+hay01_cnt_edit1,cnt_edit1,0,,C,,A,0,1,0.348,,,59,,,
+hay01_ord_edit1,ord_edit1,0,,B,,A,0,1,0.340,,,59,,,

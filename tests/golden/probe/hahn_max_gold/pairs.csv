@@ -1,0 +1,5 @@
+qid,qtype,n_frames,gold,flip_t,flip_kind,arm,layer,locus,dnorm,base_norm
+0004671,steps_in_room,8,1,2,evid,gated,3,final,0.0395636,0.231794
+0004671,steps_in_room,8,1,2,evid,gated,3,slot_t,0.000873673,0.314304
+0004698,steps_in_room,8,2,2,evid,gated,3,final,0.0163393,0.259224
+0004698,steps_in_room,8,2,2,evid,gated,3,slot_t,0.001487,0.313833

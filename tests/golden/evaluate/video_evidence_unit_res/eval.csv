@@ -1,0 +1,7 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+hay02_ord_edit1,ord_edit1,4,,C,Peacepostingמשלה praising,,0,0,,,,131,,4,frame
+hay01_ret_edit1,ret_edit1,1,,A,Peace民族ugen大专,,0,0,,,,77,,1,frame
+hay02_ret_edit1,ret_edit1,1,,B,Peace民族ugen undo,,0,0,,,,77,,1,frame
+hay02_cnt_edit1,cnt_edit1,2,,D,Peacepostingמשלה squadron,,0,0,,,,95,,2,frame
+hay01_cnt_edit1,cnt_edit1,2,,C,Peace民族ugen大专,,0,0,,,,95,,2,frame
+hay01_ord_edit1,ord_edit1,4,,B,Peace民族expl(bean,,0,0,,,,131,,4,frame

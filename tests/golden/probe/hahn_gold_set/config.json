@@ -1,0 +1,27 @@
+{
+ "data_root": "<TMP>/mmred_rendered",
+ "config": "seq_len_8",
+ "split": "test",
+ "qtypes": [
+  "steps_in_room"
+ ],
+ "limit": 2,
+ "controls": 2,
+ "max_gold": null,
+ "gold_set": [
+  1,
+  2
+ ],
+ "arms": [
+  "plain",
+  "fenced"
+ ],
+ "hs_layers": [
+  2
+ ],
+ "max_seq_tokens": 60000,
+ "seed": 0,
+ "model": null,
+ "output": "<TMP>/out/hahn_gold_set",
+ "cond": "base"
+}

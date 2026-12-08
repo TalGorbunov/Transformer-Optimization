@@ -1,0 +1,17 @@
+qid,qtype,n_frames,kind,arm,layer,locus,dnorm,base_norm
+0004671,steps_in_room,8,replay,plain,2,final,0,0.246741
+0004671,steps_in_room,8,ctrl,plain,2,final,0.000156158,0.246741
+0004671,steps_in_room,8,replay,fenced,2,final,0,0.237257
+0004671,steps_in_room,8,replay,fenced,2,slot_t,0,0.239042
+0004671,steps_in_room,8,ctrl,fenced,2,final,0.000206988,0.237257
+0004671,steps_in_room,8,ctrl,fenced,2,slot_t,0.00123113,0.239042
+0004671,steps_in_room,8,perm,fenced,2,final,6.19561e-08,0.237257
+0004671,steps_in_room,8,perm,fenced,2,slot_t,0,0.239042
+0004698,steps_in_room,8,replay,plain,2,final,0,0.246996
+0004698,steps_in_room,8,ctrl,plain,2,final,0.000184195,0.246996
+0004698,steps_in_room,8,replay,fenced,2,final,0,0.237258
+0004698,steps_in_room,8,replay,fenced,2,slot_t,0,0.238823
+0004698,steps_in_room,8,ctrl,fenced,2,final,0.000179412,0.237258
+0004698,steps_in_room,8,ctrl,fenced,2,slot_t,0.00103775,0.238823
+0004698,steps_in_room,8,perm,fenced,2,final,6.03499e-08,0.237258
+0004698,steps_in_room,8,perm,fenced,2,slot_t,0,0.238823

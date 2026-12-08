@@ -1,0 +1,8 @@
+group,n,correct,acc,ci_lo,ci_hi
+all,6,1,0.1667,0.0000,0.5000
+cnt_edit1,2,0,0.0000,0.0000,0.0000
+ord_edit1,2,0,0.0000,0.0000,0.0000
+ret_edit1,2,1,0.5000,0.0000,1.0000
+coverage(>=1 evidence frame),6,,0.0000,,
+mean_k_evidence,0,,,,
+letter_prior_baseline,6,,0.3333,,
