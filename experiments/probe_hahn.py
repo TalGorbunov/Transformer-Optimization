@@ -18,13 +18,9 @@ Arms (layouts from core.prompt.build_messages, prompt text byte-identical across
   fenced  question-first + block fence + per-block position reset  -> loci final + slot_t
   gated   fenced + per-member oracle gate (count: base hides block t, flip exposes it; needle: the
           needle block is the only kept block in both members)
-Knobs: --attn-sharpen TAU [--sharpen-from-layer L] (module.scaling *= TAU on decoder modules >= L;
-0/1 = off), --attn-logn-sref S (scaling = base * ln(seq)/ln(S) per forward; 0 = off). Both are the
-legacy S0/S10b/N3 knobs, eval-only.
-
-Bands (pre-registered, outputs/diag/CAMPAIGN_BRIEF.md): plain/qfirst answer-row alpha in [0.5, 1.0]
-for delta ~ N^-alpha; fenced slot |alpha| <= 0.05; replay floor exactly 0. No legacy cell ran on
-official rows. Layer numbers follow the legacy convention (hidden_states[L] = output of decoder
+Anchors (outputs/diag/fits/alpha.json, the Four Walls page §6): plain answer-row alpha 0.43–0.47, question-first
+0.77, oracle-gated fence 0.02 (L20, MMReD needle rows, N = 8..128; jobs 156697-156699, 156751, 156781/2).
+The tau / log-N sharpening knobs (D3) and the adapter arms run only from legacy/v2. Layer numbers follow the legacy convention (hidden_states[L] = output of decoder
 module L-1); FenceHooks captures module L-1.
 Outputs (run dir): pairs.csv, logits.csv, controls.csv, report.txt, config.json, audit_pair0/.
 Usage:
@@ -46,7 +42,7 @@ import tempfile
 import time
 from collections import defaultdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 import numpy as np
 import torch
@@ -60,9 +56,8 @@ if str(_REPO) not in sys.path:
 from core.fence import FENCED_SDPA, FenceHooks, build_block_mask, hide_cols_for, layout_blocks, reset_positions, slot_positions  # noqa: E402
 from core.mmred import as_sequence, load_split, render_sequence, stratified_order  # noqa: E402
 from core.model import get_layers, get_rope_index_fn, load_runtime, special_ids  # noqa: E402
-from experiments._diag_common import (ANSWER_PREFIX, FLIP_QTYPES, answer_vocab, build_pair, cond_tag,  # noqa: E402
-                                      encode_prompt, gold_index, margin_of, set_logn, set_sharpen)
-from experiments._port_check import PORT_CHECKS, legacy_p2_blocks, legacy_p2_messages, set_max_pixels  # noqa: E402
+from experiments._diag_common import (ANSWER_PREFIX, FLIP_QTYPES, answer_vocab, build_pair,  # noqa: E402
+                                      encode_prompt, gold_index, margin_of)
 
 ARMS = ("plain", "qfirst", "fenced", "gated")
 
@@ -107,57 +102,34 @@ def main() -> int:
     ap.add_argument("--gold-set", nargs="*", type=int, default=None, help="count qtypes: explicit base golds")
     ap.add_argument("--arms", nargs="+", choices=ARMS, default=["plain", "qfirst", "fenced"])
     ap.add_argument("--hs-layers", nargs="+", type=int, default=[16, 20, 28], help="legacy convention (1-based tuple index)")
-    ap.add_argument("--adapter", type=Path, default=None, help="LoRA adapter (frozen) for every arm")
-    ap.add_argument("--attn-sharpen", type=float, default=0.0, help="tau on decoder modules >= --sharpen-from-layer (0 = off)")
-    ap.add_argument("--sharpen-from-layer", type=int, default=12)
-    ap.add_argument("--attn-logn-sref", type=int, default=0, help="log-N logit scaling reference length in tokens (0 = off)")
     ap.add_argument("--max-seq-tokens", type=int, default=60000, help="skip fenced/gated arms above this prompt length")
-    ap.add_argument("--port-check", choices=["p2"], default=None, help="fenced arm under the P2 legacy layout/prompt/392 px (steps_in_room only)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--model", default=None)
     ap.add_argument("--output", type=Path, required=True)
     args = ap.parse_args()
-    if args.port_check and args.qtypes != ["steps_in_room"]:
-        raise SystemExit("--port-check p2 is defined for steps_in_room only")
     out = args.output / f"{time.strftime('%Y%m%d_%H%M%S')}_{os.environ.get('SLURM_JOB_ID', 'local')}"
     out.mkdir(parents=True, exist_ok=True)
-    cond = cond_tag(args.attn_sharpen, args.sharpen_from_layer, args.attn_logn_sref)
-    (out / "config.json").write_text(json.dumps({**vars(args), "cond": cond}, indent=1, default=str))
+    (out / "config.json").write_text(json.dumps({**vars(args), "cond": "base"}, indent=1, default=str))
     gold_set = set(args.gold_set) if args.gold_set else None
-    pc = PORT_CHECKS["p2"] if args.port_check else None
 
     rt = load_runtime(args.model) if args.model else load_runtime()
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
-    layers = get_layers(model)                       # structural refs BEFORE the PEFT wrap
+    layers = get_layers(model)
     rope_fn = get_rope_index_fn(model)
     sid = special_ids(processor)
     im_end_id = int(tok.convert_tokens_to_ids("<|im_end|>"))
     prefix_ids = tok(ANSWER_PREFIX, add_special_tokens=False).input_ids
-    base_scaling = set_sharpen(layers, args.attn_sharpen, args.sharpen_from_layer)
-    if pc is not None:
-        set_max_pixels(processor, pc.max_pixels)
-    if args.adapter is not None:
-        from peft import PeftModel
-
-        model = PeftModel.from_pretrained(model, str(args.adapter), is_trainable=False)
-        model.eval()
     capture_mods = [L - 1 for L in args.hs_layers]
     hooks = FenceHooks(layers, capture_layers=capture_mods).install()
     rng = random.Random(args.seed)
     vocab_cache: Dict[str, Any] = {}
 
-    def encode(frames, layout, question):
-        if pc is not None:
-            from core.model import move_to_device
-            enc = dict(processor.apply_chat_template(legacy_p2_messages(frames, question), add_generation_prompt=True,
-                                                     tokenize=True, return_dict=True, return_tensors="pt"))
-            return move_to_device(enc, rt.device)
+    def encode(frames: List[Image.Image], layout: str, question: str) -> Dict[str, Any]:
         return encode_prompt(processor, frames, question, layout, prefix_ids, rt.device)
 
     def capture(inputs, loci: Dict[str, int], vocab_ids: List[int], mask=None, pos=None):
         cur = {k: v for k, v in inputs.items() if k != "attention_mask"} if mask is not None else dict(inputs)
         hooks.hidden.clear()
-        set_logn(layers, int(inputs["input_ids"].shape[1]), args.attn_logn_sref, base_scaling)
         if mask is not None:
             hooks.set_mask(mask, rt.device)
         try:
@@ -285,14 +257,7 @@ def main() -> int:
                 if int(ids_b.shape[0]) > args.max_seq_tokens:
                     totals["too_long"] += 1
                 else:
-                    if pc is not None:
-                        parsed = legacy_p2_blocks(ids_b.tolist(), tok, NF, sid["vision_start"])
-                        if parsed is None:
-                            n_skip += 1
-                            continue
-                        blocks, fin = parsed
-                    else:
-                        blocks, fin = layout_blocks(ids_b, layout, sid, im_end_id=im_end_id)
+                    blocks, fin = layout_blocks(ids_b, layout, sid, im_end_id=im_end_id)
                     if len(blocks) != NF:
                         n_skip += 1
                         continue
@@ -354,7 +319,6 @@ def main() -> int:
     pairs_f.close(); log_f.close(); ctrl_f.close()
     shutil.rmtree(rdir, ignore_errors=True)
     lines = [f"=== HAHN PROBE (official rows; {args.config}_{args.split}; qtypes={args.qtypes}; arms={args.arms}; "
-             f"cond={cond}; adapter={args.adapter or 'none'}; port_check={pc.name if pc else None}; "
              f"hs_layers={args.hs_layers}; pairs={totals['pairs']}; too_long={totals['too_long']}) ==="]
     for qt in args.qtypes:
         hist = defaultdict(int)

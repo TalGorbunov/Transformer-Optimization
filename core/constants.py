@@ -15,7 +15,6 @@ NOBODY = "Nobody"
 # HF release: ef1e43ce/mmred. Train/val/test exist for seq_len <= 16; 32/64/128 are test-only.
 HF_DATASET = "ef1e43ce/mmred"
 SEQ_LENS = [1, 2, 4, 8, 16, 32, 64, 128]
-TRAIN_SEQ_LENS = [1, 2, 4, 8, 16]          # the paper's protocol: train short, test all
 
 # --- the model -------------------------------------------------------------------------
 MODEL_ID = "Qwen/Qwen2.5-VL-7B-Instruct"   # frozen, 4-bit nf4, bf16 compute, sdpa

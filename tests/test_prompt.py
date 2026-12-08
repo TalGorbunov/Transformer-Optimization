@@ -64,9 +64,8 @@ def test_zero_frames():
     assert msgs[0]["role"] == "system" and _user_content(msgs) == [{"type": "text", "text": Q}]
 
 
-def test_training_target():
-    msgs = build_messages(FRAMES, Q, layout="question-first", answer="3")
-    assert msgs[-1]["role"] == "assistant" and _texts(msgs[-1:]) == [answer_target("3")]
+def test_answer_target_round_trips():
+    """The gold text in the paper's output format (the MMReD spec's answer_target) parses back to the gold."""
     assert parse_answer(answer_target("3")) == "3"
     assert parse_answer(answer_target("Kitchen")) == "Kitchen"
     assert parse_answer(answer_target("Nobody")) == "Nobody"

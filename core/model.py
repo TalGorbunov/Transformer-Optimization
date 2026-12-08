@@ -1,22 +1,19 @@
-"""Loading the frozen backbone and reaching into it.
+"""Loading the frozen backbone and reaching into it (the Qwen-named API; the spec-aware one is
+core.backbones.base, which these shims call).
 
-Twin: legacy/v1/gnnformer/runtime.py (150 lines). Same API, minus the carrier-era
-`attention_dims`/`dequantize_linear_weight` (only message recompute used them).
+Twin: legacy/v1/gnnformer/runtime.py (150 lines).
 
 Contract (tests/test_model.py — CPU parts only; loading needs a GPU):
   * load_runtime() defaults to MODEL_ID, 4-bit nf4 + double quant, bf16 compute, sdpa.
-    "eager" is refused (masks + speed). The model is put in eval() and never trained
-    directly — LoRA adapters are attached by the experiments.
+    "eager" is refused (masks + speed). The model is put in eval() and never trained.
   * get_layers() returns the language-model decoder layer list across HF layout variants.
   * special_ids() returns the ids of VISION_START / VISION_END / IMAGE_PAD.
-  * image_token_groups() returns, per image, the consecutive positions of its IMAGE_PAD
-    tokens (used by the fence to delimit blocks).
+  * get_rope_index_fn() finds the M-RoPE position builder through the HF nesting.
 """
 from __future__ import annotations
 
-import gc
 from dataclasses import dataclass
-from typing import Any, Dict, List
+from typing import Any, Dict
 
 import torch
 
@@ -82,25 +79,6 @@ def special_ids(processor: Any) -> Dict[str, int]:
     return _special_ids(QWEN2_5_VL_7B, processor).legacy()
 
 
-def image_token_groups(input_ids_1d: torch.Tensor, image_pad_id: int) -> List[List[int]]:
-    """Consecutive runs of IMAGE_PAD positions, one list per image, in order.
-    Twin: runtime.py:115 (there it re-derived the id from the processor each call)."""
-    positions = (input_ids_1d == int(image_pad_id)).nonzero(as_tuple=True)[0]
-    if positions.numel() == 0:
-        return []
-    groups: List[List[int]] = []
-    current = [int(positions[0].item())]
-    for pos in positions[1:]:
-        p = int(pos.item())
-        if p == current[-1] + 1:
-            current.append(p)
-        else:
-            groups.append(current)
-            current = [p]
-    groups.append(current)
-    return groups
-
-
 def get_rope_index_fn(model: Any) -> Any:
     """The model's multimodal RoPE position builder (its location differs across HF versions
     and wrappers): walks PEFT's get_base_model() and the `.model` nesting (ForConditionalGeneration
@@ -123,9 +101,3 @@ def get_rope_index_fn(model: Any) -> Any:
 
 def move_to_device(inputs: Dict[str, Any], device: Any) -> Dict[str, Any]:
     return {k: (v.to(device) if hasattr(v, "to") else v) for k, v in inputs.items()}
-
-
-def release_torch_memory() -> None:
-    gc.collect()
-    if torch.cuda.is_available():
-        torch.cuda.empty_cache()

@@ -2,28 +2,16 @@
 """DIAG figure set (docs/DIAGNOSTICS_2026-09-22.md §3): F1..F10 from CSV/JSON, CPU only.
 
 Usage:
-  python experiments/figs/diag_fig.py f8                    # per-qtype heatmap, official grid (drawable today)
-  python experiments/figs/diag_fig.py f5                    # where the mass goes when you sharpen (legacy F11 csv)
   python experiments/figs/diag_fig.py all-available [--fits outputs/diag/fits] [--out outputs/diag/fig]
-  subcommands: f1 f2 f3 f4 f5 f7 f8 f10 all-available   (--qtype / --layer narrow the JSON-driven ones)
+  subcommands: f1 f4 f10 all-available   (--qtype / --layer narrow the JSON-driven ones)
 
-Inputs that exist today
-  F8  outputs/mmred_hf/armB_grid_v2_perlen/armB_grid_linear_ALL.csv   (seq_len,qtype,n,acc; legacy instrument)
-      outputs/mmred_hf/frozen/grid_seq{8,16,32,64,128}_test/<latest>/report.txt   ("  qtype: a/b = acc" lines)
-  F5  outputs/sparse/fig/F11_temperature_coupling.csv   (N,k,tau,competitor_mass,evidence_mass,...,other_mass,s0_accuracy)
-Inputs written by the DIAG fitters (experiments/diag_fit.py) under <fits>/:
+Inputs, written by the D1 fitter (experiments/diag_fit.py) under <fits>/:
   alpha.json      {"cells":[{qtype, arm, cond, model, layer, locus ∈ final|slot_t, N[], median[], iqr_lo[], iqr_hi[], n[],
                    alpha, r2, ci, floors{ctrl|perm|replay:{median,max,per_N}}, by_gold, by_position}]}        -> F1, F4
-  sharelaw.json   {"fits":[{qtype, arm, cond, layer, cells[{N,k,evid,nonevid,other,n[,edge,s_frame,frame_share]}],
-                   frame_law{N[],edge[],s_frame[],sink[],frame_share[],s_frame_mean,sink_mean}, ...}]}         -> F2
-  sharelaw_d3.json  same shape, conds base | tauT[L12] | lognS (the D3 τ / log-N sweep, question-first)         -> F3
-  headscan.json   {"groups":[{qtype, arm, cond, N[], auc{head:{N:auc}}, best_per_layer, population{N:{count,..}}, named}]} -> F7
   margins.json    {"cells":[{qtype, arm, cond, N[], margin_median[], iqr_lo[], iqr_hi[], accuracy[], flip_changes_answer[],
                    noise_floor[], n[]}]}                                                                        -> F10
-  outputs/diag/eval_summary.csv   qtype,arm,cond,N,acc,n,ci_lo,ci_hi,run  (cond strings may lack the photo conds'
-                   'L12' suffix: both sides are normalised by stripping 'L\\d+')                               -> F3, F7
-frame_law is written by the CPU fit pass; when it is absent the figures fall back to the cells' mean masses and say so.
-A missing input prints "inputs missing" and the figure is skipped — nothing is invented.
+A missing input prints "inputs missing" and the figure is skipped — nothing is invented. The D2 / D3 figures (F2, F3,
+F7) and the legacy-data figures (F5, F8) live only in legacy/v2/experiments/figs/diag_fig.py.
 
 Arms (frozen model, official rows): plain = the DEPLOYED layout (images then question) = "deployed read";
 qfirst = question-first read; fenced + locus slot_t = the per-frame FACT ("fenced fact"); fenced + locus final =
@@ -54,15 +42,11 @@ import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
 from matplotlib import colors as mcolors  # noqa: E402
 from matplotlib.lines import Line2D  # noqa: E402
-from matplotlib.patches import Patch, Rectangle  # noqa: E402
+from matplotlib.patches import Patch  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 OUT_DEFAULT = REPO / "outputs/diag/fig"
 FITS_DEFAULT = REPO / "outputs/diag/fits"
-LINEAR_CSV = REPO / "outputs/mmred_hf/armB_grid_v2_perlen/armB_grid_linear_ALL.csv"
-FROZEN_ROOT = REPO / "outputs/mmred_hf/frozen"
-F11_CSV = REPO / "outputs/sparse/fig/F11_temperature_coupling.csv"
-EVAL_CSV = REPO / "outputs/diag/eval_summary.csv"
 
 NS = [8, 16, 32, 64, 128]
 TRAIN_MAX = 16
@@ -216,27 +200,8 @@ def missing(fig: str, *paths: Path) -> bool:
 
 
 def cond_norm(cond: str | None) -> str:
-    """'tau1.5L12' -> 'tau1.5', ''/None -> 'base': eval conds lack the layer suffix the photograph conds carry."""
+    """'tau1.5L12' -> 'tau1.5', ''/None -> 'base': the recorded D1 configs carry the D3 cond tags with a layer suffix."""
     return re.sub(r"L\d+$", "", (cond or "base").strip()) or "base"
-
-
-def cond_x(cond: str | None) -> tuple[str, float] | None:
-    """('tau', 1.0) for base, ('tau', T) for tauT, ('logn', S) for lognS; None for anything else."""
-    c = cond_norm(cond)
-    if c == "base":
-        return ("tau", 1.0)
-    m = re.fullmatch(r"tau[_=]?([\d.]+)", c)
-    if m:
-        return ("tau", float(m.group(1)))
-    m = re.fullmatch(r"logn[_=]?(\d+)", c)
-    if m:
-        return ("logn", float(m.group(1)))
-    return None
-
-
-def cond_tau(cond: str | None) -> float | None:
-    x = cond_x(cond)
-    return x[1] if x and x[0] == "tau" else None
 
 
 def by_layer(cells: list[dict], layer: int | None) -> list[dict]:
@@ -261,221 +226,8 @@ def n_range(ns) -> str:
     return f"N = {min(ns)}…{max(ns)}" if len(ns) > 1 else f"N = {ns[0]}"
 
 
-def load_acc(fits: Path) -> list[dict]:
-    """Accuracy rows (qtype, arm, cond, N, acc, run): eval_summary.csv if present, else margins.json cells."""
-    if EVAL_CSV.exists():
-        with open(EVAL_CSV) as f:
-            return [dict(r, cond=cond_norm(r.get("cond")), N=int(r["N"]), acc=float(r["acc"]), run=r.get("run") or "")
-                    for r in csv.DictReader(f)]
-    m = load_json(fits / "margins.json")
-    rows = []
-    for c in (m or {}).get("cells", []):
-        for n, a in zip(c["N"], c.get("accuracy") or c.get("acc") or []):
-            rows.append(dict(qtype=c["qtype"], arm=c["arm"], cond=cond_norm(c.get("cond")), N=int(n), acc=a, run=""))
-    return rows
-
-
-def frame_law_of(fit: dict) -> tuple[dict, bool]:
-    """fit['frame_law'] when the fitter wrote it (True), else the same per-N summary computed from the cells' mean
-    masses (False): edge = (evid/k)/(nonevid/(N−k)), sink = other, k-cells pooled per N weighted by n."""
-    fl = fit.get("frame_law") or {}
-    if fl.get("N"):
-        return fl, True
-    by_n: dict[int, list] = {}
-    for c in fit.get("cells", []):
-        n, k, e, ne = int(c["N"]), int(c["k"]), c.get("evid"), c.get("nonevid")
-        if 0 < k < n and e is not None and ne is not None and np.isfinite(e) and np.isfinite(ne) and ne > 0:
-            by_n.setdefault(n, []).append(((e / k) / (ne / (n - k)), c.get("other", np.nan), e / (e + ne), c.get("n", 1)))
-    out = {"N": sorted(by_n), "edge": [], "s_frame": [], "sink": [], "frame_share": []}
-    for n in out["N"]:
-        w = np.array([t[3] for t in by_n[n]], float)
-        edge = float(np.average([t[0] for t in by_n[n]], weights=w))
-        out["edge"].append(edge)
-        out["s_frame"].append(math.log(edge) if edge > 0 else np.nan)
-        out["sink"].append(float(np.average([t[1] for t in by_n[n]], weights=w)))
-        out["frame_share"].append(float(np.average([t[2] for t in by_n[n]], weights=w)))
-    if out["N"]:
-        out["s_frame_mean"] = float(np.nanmean(out["s_frame"]))
-        out["sink_mean"] = float(np.nanmean(out["sink"]))
-    return out, False
-
-
-def mass_at(fit: dict, N: int) -> tuple[float, float, float]:
-    """(total evidence mass, non-evidence mass, prompt+sink share) at N, k-cells pooled weighted by n."""
-    cs = [c for c in fit.get("cells", []) if int(c["N"]) == N]
-    if not cs:
-        return np.nan, np.nan, np.nan
-    w = np.array([c.get("n", 1) for c in cs], float)
-    f = lambda key: float(np.average([c.get(key, np.nan) for c in cs], weights=w))
-    return f("evid"), f("nonevid"), f("other")
-
-
 # ----------------------------------------------------------------------------- F8 (drawable today)
-def read_linear(path: Path) -> dict[tuple[str, int], float]:
-    with open(path) as f:
-        return {(r["qtype"], int(r["seq_len"])): float(r["acc"]) for r in csv.DictReader(f)}
-
-
-def faithful_report(n: int) -> list[Path]:
-    """The DIAG faithful frozen grid (paper prompt, native 512 px, upstream parser, 2026-09-22): N=8 lives under
-    outputs/port (the C1 faithful gate), N>=16 under outputs/diag/eval/grid."""
-    if n == 8:
-        return sorted((REPO / "outputs/port/evaluate/seq_len_8_test").glob("*/*_faithful/report.txt"))
-    return sorted((REPO / f"outputs/diag/eval/grid/N{n}").glob("*_faithful/report.txt"))
-
-
-def read_frozen(root: Path) -> tuple[dict[tuple[str, int], float], dict[int, Path]]:
-    acc, src = {}, {}
-    for n in NS:
-        runs = faithful_report(n) or sorted(p for p in (root / f"grid_seq{n}_test").glob("*/report.txt"))
-        if not runs:
-            continue
-        src[n] = runs[-1]                                     # latest run dir that produced a report
-        for line in runs[-1].read_text().splitlines():
-            m = re.match(r"\s+([a-z_]+): (\d+)/(\d+) = ([\d.]+)", line)
-            if m and not m.group(1).startswith("atype"):
-                acc[(m.group(1), n)] = float(m.group(4))
-    return acc, src
-
-
-def heat(ax, M: np.ndarray, cmap, show_rows: bool) -> None:
-    ax.grid(False)
-    ax.imshow(M, cmap=cmap, vmin=0, vmax=1, aspect="auto", interpolation="nearest")
-    for i in range(M.shape[0]):
-        for j in range(M.shape[1]):
-            v = M[i, j]
-            if np.isnan(v):
-                ax.add_patch(Rectangle((j - 0.5, i - 0.5), 1, 1, facecolor=COL["train"], hatch="///",
-                                       edgecolor="#c9cbcf", lw=0))
-                ax.text(j, i, "–", ha="center", va="center", fontsize=8, color=COL["muted"])
-            else:
-                lum = mcolors.rgb_to_hsv(cmap(v)[:3])[2]
-                ax.text(j, i, f"{v:.2f}", ha="center", va="center", fontsize=7.6,
-                        color="white" if v > 0.62 or lum < 0.6 else COL["ink"])
-    ax.set_xticks(range(M.shape[1]))
-    ax.set_xticklabels([str(n) for n in NS])
-    ax.set_xticks(np.arange(-0.5, M.shape[1]), minor=True)
-    ax.set_yticks(np.arange(-0.5, M.shape[0]), minor=True)
-    ax.grid(which="minor", color=COL["surface"], lw=1.4)          # the 2px surface gap between cells
-    ax.tick_params(which="minor", length=0)
-    ax.tick_params(which="major", length=0)
-    ax.set_yticks(range(M.shape[0]))
-    ax.set_yticklabels(NIAH + DC if show_rows else [])
-    ax.axhline(len(NIAH) - 0.5, color=COL["ink"], lw=1.4)
-    for s in ax.spines.values():
-        s.set_visible(False)
-    ax.set_xlabel("N (frames)")
-
-
-def fig_f8(out: Path, **_) -> bool:
-    if missing("F8", LINEAR_CSV, FROZEN_ROOT):
-        return False
-    lin = read_linear(LINEAR_CSV)
-    frz, src = read_frozen(FROZEN_ROOT)
-    if not frz:
-        print("F8: inputs missing — no report.txt under", FROZEN_ROOT)
-        return False
-    rows_q = NIAH + DC
-    L = np.array([[lin.get((q, n), np.nan) for n in NS] for q in rows_q])
-    F = np.array([[frz.get((q, n), np.nan) for n in NS] for q in rows_q])
-    base = matplotlib.colormaps["Blues"]                          # one hue, light -> dark (sequential)
-    cmap = mcolors.LinearSegmentedColormap.from_list("blues_t", base(np.linspace(0.06, 1.0, 256)))
-
-    fig, axs = plt.subplots(1, 2, figsize=(8.6, 8.9), gridspec_kw=dict(wspace=0.08, left=0.26, right=0.90,
-                                                                       top=0.885, bottom=0.10))
-    heat(axs[0], L, cmap, True)
-    heat(axs[1], F, cmap, False)
-    axs[0].set_title("a  per-frame linear readout")
-    axs[1].set_title("b  frozen model, exact match")
-    for (y0, y1), lab in zip(((0, len(NIAH)), (len(NIAH), len(rows_q))), ("NIAH — needle (k = 1)", "DC — count (k grows)")):
-        axs[0].text(-0.62, (y0 + y1 - 1) / 2, lab, transform=axs[0].get_yaxis_transform(), rotation=90,
-                    ha="center", va="center", fontsize=8.5, fontweight="bold", color=COL["ink"])
-    cax = fig.add_axes([0.915, 0.10, 0.016, 0.785])
-    cb = fig.colorbar(matplotlib.cm.ScalarMappable(norm=mcolors.Normalize(0, 1), cmap=cmap), cax=cax)
-    cb.set_label("accuracy (exact match)", fontsize=8.5)
-    cb.outline.set_visible(False)
-    cb.ax.tick_params(labelsize=8, length=0)
-    claim(fig, "Per-frame readout is flat, the answer collapses — across the whole benchmark",
-          "24 official MMReD question types × N ∈ {8…128}: left, what a linear head reads off each frame; "
-          "right, what the frozen model answers")
-    footer(fig, "official MMReD test split, 50 rows per cell; frozen Qwen2.5-VL-7B, paper prompt (images then question); "
-                "per-frame readout = linear probe on carrier states (legacy instrument, 2026-08).\n"
-                "a: logistic heads fit on train seq 8/16 carrier states, composed per type by its symbolic reduction "
-                "(armB_grid_linear_ALL.csv); '–' = no cell (two heads skipped in the seq-8 dump).  "
-                + ("b: evaluate.py faithful runs 2026-09-22 (paper prompt, native 512 px, upstream parser; C1 gate + eval/grid)."
-                   if all("faithful" in str(v) for v in src.values()) else
-                   "b: eval_frozen.py 2026-08-01 (frames resized to 392 px), latest run dir per N."))
-    rows = [dict(panel=p, qtype=q, group="NIAH" if q in NIAH else "DC", N=n, acc=v, n=50,
-                 source=str(rel(LINEAR_CSV)) if p == "linear_readout" else str(rel(src[n])))
-            for p, M in (("linear_readout", L), ("frozen_exact_match", F))
-            for q, row in zip(rows_q, M) for n, v in zip(NS, row) if not np.isnan(v)]
-    save(fig, out, "F8_perqtype_heatmap", rows)
-    about(out, "F8", "F8_perqtype_heatmap", "per-frame linear readout stays flat in N for most of the 24 types "
-          "while frozen exact match collapses (NIAH softly, DC to ~0)",
-          "outputs/mmred_hf/armB_grid_v2_perlen/armB_grid_linear_ALL.csv + outputs/mmred_hf/frozen/grid_seq*_test/<latest>/report.txt",
-          "official MMReD (test split, 50/cell); the linear probe is a legacy instrument (2026-08), frozen grid at 392 px")
-    return True
-
-
 # ----------------------------------------------------------------------------- F5 (drawable today)
-def fig_f5(out: Path, **_) -> bool:
-    if missing("F5", F11_CSV):
-        return False
-    with open(F11_CSV) as f:
-        rows = [{k: float(v) for k, v in r.items()} for r in csv.DictReader(f)]
-    cells = [(N, t) for N in (32, 128) for t in (1.0, 4.0)]
-    pick = {}
-    for N, t in cells:
-        m = [r for r in rows if int(r["N"]) == N and r["tau"] == t]
-        if m:
-            pick[(N, t)] = m[0]
-    if len(pick) < len(cells):
-        print("F5: inputs missing — cells absent in F11 csv:", [c for c in cells if c not in pick])
-        return False
-    xs = [0, 1.3, 3.4, 4.7]
-    stack = [("evidence_mass", "evidence frames (k = 2)", COL["fenced"]),
-             ("competitor_mass", "competitor frames (N − k)", COL["frozen"]),
-             ("other_mass", "prompt + sink", COL["sink"])]
-    fig, ax = plt.subplots(figsize=(7.4, 4.8), gridspec_kw=dict(left=0.09, right=0.70, top=0.80, bottom=0.25))
-    out_rows = []
-    for x, (N, t) in zip(xs, cells):
-        r, bottom = pick[(N, t)], 0.0
-        for key, lab, c in stack:
-            v = r[key]
-            ax.bar(x, v, bottom=bottom, width=0.62, color=c, edgecolor=COL["surface"], linewidth=1.6,
-                   label=lab if x == xs[0] else None)
-            if v >= 0.07:
-                ax.text(x, bottom + v / 2, f"{v:.2f}", ha="center", va="center", fontsize=8,
-                        color="white" if key != "evidence_mass" or v > 0.1 else COL["ink"])
-            bottom += v
-        ax.text(x, bottom + 0.02, f"acc {r['s0_accuracy']:.2f}", ha="center", va="bottom", fontsize=8.5,
-                fontweight="bold", color=COL["ink"])
-        out_rows.append(dict(N=N, k=int(r["k"]), tau=t, layer=20, evidence_mass=r["evidence_mass"],
-                             competitor_mass=r["competitor_mass"], prompt_sink_mass=r["other_mass"],
-                             evid_per_frame=r["evid_per_frame"], nonevid_per_frame=r["nonevid_per_frame"],
-                             conc_max_over_mean=r["conc"], s0_accuracy=r["s0_accuracy"]))
-    ax.set_xticks(xs)                                   # the evidence segment is too thin to label inside:
-    ax.set_xticklabels([f"τ = {t:g}\nevid. {pick[(N, t)]['evidence_mass']:.3f}" for N, t in cells])
-    for xc, N in ((0.65, 32), (4.05, 128)):
-        ax.text(xc, -0.24, f"N = {N}", transform=ax.get_xaxis_transform(), ha="center", va="top", fontsize=9.5,
-                fontweight="bold", color=COL["ink"])
-    ax.set_xlim(-0.65, 5.35)
-    ax.set_ylim(0, 1.08)
-    ax.set_ylabel("attention mass on the answer row, layer 20 (head median)")
-    handles, labels = ax.get_legend_handles_labels()
-    ax.legend(handles[::-1], labels[::-1], loc="upper left", bbox_to_anchor=(1.02, 1.0), title="stack (top → bottom)",
-              title_fontsize=8.5, alignment="left")
-    claim(fig, "Where the mass goes when you sharpen",
-          "raising τ frees competitor mass, but it flows to the prompt/sink — the evidence share falls and the count dies")
-    footer(fig, "buckets are head-medians at layer 20 and do not sum to 1; legacy park data, P1b adapter, k = 2 evidence frames; "
-                "τ applied on layers ≥ 12; acc = S0 exact match (outputs/sparse/s0_tau*_L12). Source: outputs/sparse/fig/F11_temperature_coupling.csv")
-    save(fig, out, "F5_mass_when_sharpen", out_rows)
-    about(out, "F5", "F5_mass_when_sharpen", "sharpening (τ 1→4) moves attention mass from competitor frames to the "
-          "prompt/sink, not to the evidence; evidence mass and accuracy both fall at N = 32 and N = 128",
-          "outputs/sparse/fig/F11_temperature_coupling.csv (S10b photograph + S0 τ sweep)", "legacy park data, P1b adapter, L20, k = 2")
-    return True
-
-
 # ----------------------------------------------------------------------------- F1 / F4 (alpha.json)
 def default_qtype(items: list[dict], qtype: str | None) -> str | None:
     if qtype:
@@ -634,303 +386,9 @@ def fig_f4(out: Path, fits: Path, layer=20, qtype=None, **_) -> bool:
 
 
 # ----------------------------------------------------------------------------- F2 / F3 (sharelaw*.json)
-def frame_law(n, k, s, sink):
-    """The frame law: the prompt+sink takes a constant share, the frames split the rest with edge e^s per evidence frame."""
-    return (1 - sink) * k * math.exp(s) / (k * math.exp(s) + (n - k))
 
 
-def fig_f2(out: Path, fits: Path, layer=20, qtype=None, **_) -> bool:
-    p = fits / "sharelaw.json"
-    if missing("F2", p):
-        return False
-    fs = by_layer([f for f in load_json(p)["fits"] if cond_norm(f.get("cond")) == "base"], layer)
-    qtype = default_qtype(fs, qtype)
-    fit = {arm: next((f for f in fs if f["qtype"] == qtype and f["arm"] == arm), None) for arm in ("plain", "qfirst", "fenced", "gated")}
-    if not (fit["plain"] or fit["qfirst"]):
-        print(f"F2: inputs missing — no plain/qfirst base fit for {qtype} at layer {layer} in", p)
-        return False
-    ns_all = sorted({int(c["N"]) for f in fit.values() if f for c in f["cells"]})
-    fig, axs = plt.subplots(1, 2, figsize=(9.4, 5.0), gridspec_kw=dict(left=0.07, right=0.985, top=0.77, bottom=0.19, wspace=0.26))
-    a, b = axs
-    xlog2(a, ns_all)
-    xlog2(b, ns_all)
-    grid = np.exp2(np.linspace(math.log2(ns_all[0]), math.log2(ns_all[-1]), 60))
-    rows, notes, fallback = [], [], []
-    for arm in ("plain", "qfirst"):
-        f = fit[arm]
-        if not f:
-            continue
-        cells = sorted(f["cells"], key=lambda c: (c["N"], c["k"]))
-        law, real = frame_law_of(f)
-        N = sorted({int(c["N"]) for c in cells})
-        m = [mass_at(f, n)[0] for n in N]
-        a.plot(N, m, ls="none", marker=MARK[arm], color=COL[arm], label=LABEL[arm], zorder=3)
-        ks = sorted({int(c["k"]) for c in cells})
-        k_law = ks[0] if len(ks) == 1 else float(np.average([c["k"] for c in cells], weights=[c.get("n", 1) for c in cells]))
-        if real and law.get("s_frame_mean") is not None and np.isfinite(law["s_frame_mean"]):
-            s, sink = law["s_frame_mean"], law["sink_mean"]
-            a.plot(grid, [frame_law(n, k_law, s, sink) for n in grid], color=COL[arm], lw=1.4, zorder=2)
-            notes.append(f"{LABEL[arm]}: eˢ = ×{math.exp(s):.2f}, sink share {sink:.2f}")
-        else:
-            fallback.append(LABEL[arm])
-        rows += [dict(panel="a_mass", qtype=qtype, series=LABEL[arm], arm=arm, layer=f.get("layer"), N=n, k=k_law, evid_mass=mm,
-                      law=(frame_law(n, k_law, law["s_frame_mean"], law["sink_mean"]) if real and law.get("s_frame_mean") is not None else None),
-                      s_frame_mean=law.get("s_frame_mean"), sink_mean=law.get("sink_mean"), frame_law_from="fitter" if real else "cell means")
-                 for n, mm in zip(N, m)]
-    if fit["gated"]:
-        f = fit["gated"]
-        N = sorted({int(c["N"]) for c in f["cells"]})
-        m = [mass_at(f, n)[0] for n in N]
-        a.plot(N, m, ls="--", marker=MARK["gated"], color=COL["gated"], label="gated read (N removed)")
-        rows += [dict(panel="a_mass", qtype=qtype, series=LABEL["gated"], arm="gated", layer=f.get("layer"), N=n, evid_mass=mm) for n, mm in zip(N, m)]
-    shade_train(a)
-    a.set_ylim(0, None)
-    a.set_ylabel(f"mass on the evidence frame, layer {layer} (head-mean)")
-    a.legend(loc="upper right", bbox_to_anchor=(1.0, 0.88), fontsize=8)
-    a.set_title("a  evidence mass: (1 − sink) · k·eˢ / (k·eˢ + N − k)")
-    if notes:
-        a.text(0.98, 0.44, "\n".join(notes + ["eˢ = needle vs one non-evidence frame"]), transform=a.transAxes, ha="right", va="top",
-               fontsize=7.6, color=COL["ink"], bbox=dict(boxstyle="round,pad=0.3", fc=COL["surface"], ec=COL["grid"], lw=0.8))
-    anns = []
-    for arm in ("plain", "qfirst", "fenced"):
-        f = fit[arm]
-        if not f:
-            continue
-        law, real = frame_law_of(f)
-        if not law.get("N"):
-            continue
-        N, edge = [int(n) for n in law["N"]], [float(e) for e in law["edge"]]
-        b.plot(N, edge, marker=MARK[arm], color=COL[arm], label=LABEL[arm] if arm != "fenced" else "fenced fact (per-block photograph)")
-        anns.append(exponent(b, N[-1], edge[-1], float(np.mean(edge)), COL[arm], name="mean eˢ", fmt="×{:.2f}"))
-        rows += [dict(panel="b_edge", qtype=qtype, series=LABEL[arm], arm=arm, layer=f.get("layer"), N=n, edge=e,
-                      sink=sk, frame_law_from="fitter" if real else "cell means") for n, e, sk in zip(N, edge, law["sink"])]
-        if not real and LABEL[arm] not in fallback:
-            fallback.append(LABEL[arm])
-    b.axhline(1.0, color=COL["muted"], lw=0.9, ls="--")
-    b.text(b.get_xlim()[0] * 1.05, 1.0, "no edge (eˢ = 1)", ha="left", va="bottom", fontsize=7.5, color=COL["muted"])
-    shade_train(b)
-    b.set_ylim(0, max([e for r in rows if r["panel"] == "b_edge" for e in [r["edge"]]] or [1]) * 1.3)   # headroom for the printed edges
-    b.set_ylabel("per-frame edge  eˢ = (evid / k) / (nonevid / (N − k))")
-    b.set_title("b  the edge is constant in N;\n    the (N − k) term does the diluting")
-    b.legend(loc="lower left", fontsize=8)
-    deoverlap(b, anns)
-    claim(fig, "Attention on the evidence follows the frame law: a fixed per-frame edge, diluted by the N − k other frames; the gate removes N",
-          f"{qtype}, layer {layer}: points = measured mass, curve = the frame law from the fitted edge and sink share (no free parameter per N)")
-    fb = (f"  frame_law absent for {', '.join(dict.fromkeys(fallback))}: no curve drawn; edges are computed from the cells' mean masses "
-          "(rerun after the CPU fit pass).") if fallback else ""
-    footer(fig, f"{OFFICIAL}, {n_range(ns_all)}.  Source: {rel(p)} (D2 photograph; frame law from diag_fit.py); the 2-parameter "
-                f"(s, C) fit is not shown; gated overlay = oracle gate.{fb}")
-    save(fig, out, "F2_share_law", rows)
-    about(out, "F2", "F2_share_law", "evidence mass follows (1 − sink)·k·eˢ/(k·eˢ + N − k) with a per-frame edge that is constant "
-          "in N; the gated read is N-invariant", str(rel(p)), "official MMReD (DIAG D2/D2b), frozen model")
-    return True
-
-
-X_LOGN = 5.0                                                     # the log-N condition sits on its own tick, right of τ = 4
-
-
-def tau_series(ax, pts: list[tuple[str, float, float]], color: str, marker: str, label: str, above: bool = True, fmt="{:.2f}") -> None:
-    """pts = [(cond, x, y)]: τ points joined by a line, the log-N point isolated (hollow marker); values printed."""
-    tau = sorted((x, y) for c, x, y in pts if cond_x(c)[0] == "tau")
-    logn = [(x, y) for c, x, y in pts if cond_x(c)[0] == "logn"]
-    if tau:
-        ax.plot(*zip(*tau), marker=marker, color=color, label=label)
-    for x, y in logn:
-        ax.plot([x], [y], marker=marker, color=color, ls="none", mfc=COL["surface"], mec=color, markersize=7, mew=1.6)
-    for x, y in tau + logn:
-        ax.annotate(fmt.format(y), (x, y), xytext=(0, 6 if above else -6), textcoords="offset points", ha="center",
-                    va="bottom" if above else "top", fontsize=7, color=color)
-
-
-def tau_axis(ax, taus: list[float], has_logn: bool) -> None:
-    ticks = sorted(set(taus) | {1.0})
-    ax.set_xticks(ticks + ([X_LOGN] if has_logn else []))
-    ax.set_xticklabels([f"{t:g}" for t in ticks] + (["log-N"] if has_logn else []))
-    ax.set_xlim(min(ticks) - 0.35, (X_LOGN if has_logn else max(ticks)) + 0.4)
-    if has_logn:
-        ax.axvline((max(ticks) + X_LOGN) / 2, color=COL["grid"], lw=1, ls="--")
-    ax.set_xlabel("τ (temperature)" + ("  ·  log-N" if has_logn else ""))
-
-
-def fig_f3(out: Path, fits: Path, layer=20, **_) -> bool:
-    p = fits / "sharelaw_d3.json"
-    if missing("F3", p):
-        return False
-    fs = [f for f in by_layer(load_json(p)["fits"], layer) if cond_x(f.get("cond"))]
-    acc = [a for a in load_acc(fits) if a["arm"] == "qfirst" and cond_x(a["cond"])]
-    if not fs:
-        print("F3: inputs missing — no τ / log-N conditions in", p)
-        return False
-    conds_at = {}
-    for f in fs:
-        for c in f["cells"]:
-            conds_at.setdefault(int(c["N"]), set()).add(cond_norm(f["cond"]))
-    Ns = [n for n in sorted(conds_at) if len(conds_at[n]) >= 2]
-    if not Ns:
-        print("F3: inputs missing — no N with two or more conditions in", p)
-        return False
-    taus = sorted({cond_x(f["cond"])[1] for f in fs if cond_x(f["cond"])[0] == "tau"})
-    has_logn = any(cond_x(f["cond"])[0] == "logn" for f in fs)
-    xpos = lambda cond: cond_x(cond)[1] if cond_x(cond)[0] == "tau" else X_LOGN
-    H = 3.5 * len(Ns) + 1.7
-    fig, axs = plt.subplots(len(Ns), 3, figsize=(10.6, H), squeeze=False,
-                            gridspec_kw=dict(left=0.065, right=0.95, top=1 - 1.25 / H, bottom=1.0 / H, wspace=0.5, hspace=0.42))
-    rows, fallback, handles = [], set(), {}
-    for r, N in enumerate(Ns):
-        a, b, c = axs[r]
-        # (a) per-frame edge at N: needle vs count
-        for q in ("char_at_frame", "steps_in_room"):
-            pts = []
-            for f in fs:
-                if f["qtype"] != q:
-                    continue
-                law, real = frame_law_of(f)
-                if N in [int(n) for n in law.get("N", [])]:
-                    i = [int(n) for n in law["N"]].index(N)
-                    pts.append((f["cond"], xpos(f["cond"]), float(law["edge"][i])))
-                    if not real:
-                        fallback.add(q)
-                    rows.append(dict(panel="a_edge", N=N, qtype=q, cond=cond_norm(f["cond"]), x=xpos(f["cond"]), y=float(law["edge"][i]),
-                                     layer=f.get("layer"), frame_law_from="fitter" if real else "cell means"))
-            if pts:
-                tau_series(a, pts, QCOL[q], QMARK[q], QLAB[q], above=(q == "char_at_frame"))
-        a.axhline(1.0, color=COL["muted"], lw=0.9, ls="--")
-        a.set_ylabel(f"per-frame edge eˢ, layer {layer}")
-        a.set_ylim(0, max([r["y"] for r in rows if r["panel"] == "a_edge" and r["N"] == N] or [1]) * 1.18)
-        a.set_title(f"a  N = {N}: the needle's edge rises")
-        # (b) needle: total evidence mass (left axis) + sink share (right axis)
-        b2 = b.twinx()
-        b2.grid(False)
-        for spine in ("top",):
-            b2.spines[spine].set_visible(False)
-        pe, ps = [], []
-        for f in fs:
-            if f["qtype"] != "char_at_frame":
-                continue
-            law, real = frame_law_of(f)
-            e, ne, other = mass_at(f, N)
-            if np.isfinite(e):
-                pe.append((f["cond"], xpos(f["cond"]), e))
-            ln = [int(n) for n in law.get("N", [])]
-            sk = float(law["sink"][ln.index(N)]) if N in ln else other
-            if np.isfinite(sk):
-                ps.append((f["cond"], xpos(f["cond"]), sk))
-            rows.append(dict(panel="b_mass", N=N, qtype="char_at_frame", cond=cond_norm(f["cond"]), x=xpos(f["cond"]), evid_mass=e,
-                             nonevid_mass=ne, sink_share=sk, layer=f.get("layer")))
-        if pe:
-            tau_series(b, pe, QCOL["char_at_frame"], QMARK["char_at_frame"], "needle evidence mass (left axis)", above=True, fmt="{:.3f}")
-        if ps:
-            tau_series(b2, ps, COL["sink"], "D", "sink share, prompt + sink (right axis)", above=False)
-        b.set_ylim(0, max([y for _, _, y in pe] or [1]) * 1.6)
-        b2.set_ylim(0, 1.0)
-        b.set_ylabel("evidence mass (needle)", color=QCOL["char_at_frame"])
-        b2.set_ylabel("sink share", color=COL["sink"])
-        b.tick_params(axis="y", colors=QCOL["char_at_frame"])
-        b2.tick_params(axis="y", colors=COL["sink"])
-        b.set_title(f"b  N = {N}: the sink takes the mass")
-        # (c) exact match at N, question-first, for the three qtypes
-        for q in ("char_at_frame", "steps_in_room", "where_spend"):
-            pts = [(x["cond"], xpos(x["cond"]), x["acc"]) for x in acc if x["qtype"] == q and x["N"] == N]
-            if pts:
-                tau_series(c, pts, QCOL[q], QMARK[q], QLAB[q], above=(q != "steps_in_room"))
-                rows += [dict(panel="c_acc", N=N, qtype=q, cond=cond_norm(cn), x=xx, y=yy) for cn, xx, yy in pts]
-        c.set_ylim(0, 1.05)
-        c.set_ylabel("exact match (question-first)")
-        c.set_title(f"c  N = {N}: exact match falls")
-        for ax in (a, b, c):
-            tau_axis(ax, taus, has_logn)
-        for ax in (a, b, b2, c):
-            for h, l in zip(*ax.get_legend_handles_labels()):
-                handles.setdefault(l, h)
-    if has_logn:
-        handles["log-N (isolated hollow marker)"] = Line2D([], [], marker="o", ls="none", mfc=COL["surface"], mec=COL["ink"], mew=1.4, markersize=7)
-    fig.legend(list(handles.values()), list(handles.keys()), loc="upper right", bbox_to_anchor=(0.985, 1 - 0.55 / H), ncol=3, fontsize=8)
-    claim(fig, "Sharpening raises the needle's edge, the sink takes the mass, and both counts and needles lose accuracy",
-          f"frozen model, question-first layout; τ = 1 is the base condition; one row per N present ({', '.join(map(str, Ns))})")
-    per_n = "; ".join(f"N = {n}: {', '.join(sorted(conds_at[n], key=lambda s: (cond_x(s)[0] != 'tau', cond_x(s)[1])))}" for n in Ns)
-    fb = f"  frame_law absent ({', '.join(sorted(fallback))}): edges from the cells' mean masses — rerun after the CPU fit pass." if fallback else ""
-    footer(fig, f"{OFFICIAL}; QUESTION-FIRST layout (regime label: not the deployed images-then-question order). τ divides the attention "
-                f"logits on decoder modules ≥ 12; log-N = logit scaling ln(seq)/ln(sref), sref = 3000 tokens.  Conditions present: {per_n}.  "
-                f"Source: {rel(p)} (D3 photograph, layer {layer}) + eval_summary.csv (D3 accuracy).{fb}")
-    save(fig, out, "F3_tau_dissociation", rows)
-    about(out, "F3", "F3_tau_dissociation", "raising τ raises the needle's per-frame edge but the freed mass goes to the sink; "
-          "needle and count accuracy both fall", str(rel(p)) + " + eval_summary.csv", "official MMReD (DIAG D3), frozen, question-first")
-    return True
-
-
-# ----------------------------------------------------------------------------- F7 (headscan.json) / F10 (margins.json)
-def fig_f7(out: Path, fits: Path, qtype=None, **_) -> bool:
-    p = fits / "headscan.json"
-    if missing("F7", p):
-        return False
-    d = load_json(p)
-    groups, thresh = d.get("groups") or [], float(d.get("thresh", 0.98))
-    want = [q for q in ("char_at_frame", "steps_in_room") if qtype in (None, q)]
-    sel = []
-    for q in want:
-        for arm in ("plain", "qfirst", "fenced"):
-            g = next((g for g in groups if g["qtype"] == q and g["arm"] == arm and cond_norm(g.get("cond")) == "base"), None)
-            if g and len(sel) < 4:
-                sel.append(g)
-    if not sel:
-        print("F7: inputs missing — no plain/qfirst/fenced groups for", want, "in", p)
-        return False
-    acc = [a for a in load_acc(fits) if a["arm"] == "plain" and a["cond"] == "base" and "eval/grid" in a["run"] and a["qtype"] in want]
-    fig, axs = plt.subplots(1, 2, figsize=(9.2, 4.5), gridspec_kw=dict(left=0.07, right=0.985, top=0.80, bottom=0.15, wspace=0.28))
-    rows, best_all, n_over = [], 0.0, 0
-    for g in sel:
-        Ns = [int(n) for n in g["N"]]
-        best = []
-        for n in Ns:
-            cand = [(a.get(str(n), a.get(n)), h) for h, a in g["auc"].items() if str(n) in a or n in a]
-            v, h = max(cand) if cand else (np.nan, None)
-            best.append((v, h))
-        n_over += sum(int((g.get("population") or {}).get(str(n), {}).get("count", 0)) for n in Ns)
-        best_all = max(best_all, max(v for v, _ in best))
-        ls = "-" if g["qtype"] == "char_at_frame" else "--"
-        axs[0].plot(Ns, [v for v, _ in best], marker=MARK[g["arm"]], color=COL[g["arm"]], ls=ls, label=f"{LABEL[g['arm']]} · {g['qtype']}")
-        rows += [dict(panel="a_best_auc", qtype=g["qtype"], arm=g["arm"], series=LABEL[g["arm"]], N=n, y=v, head=h,
-                      n_heads_over_thresh=int((g.get("population") or {}).get(str(n), {}).get("count", 0)))
-                 for n, (v, h) in zip(Ns, best)]
-    axs[0].axhline(thresh, color=COL["muted"], lw=0.9, ls=":")
-    axs[0].text(axs[0].get_xlim()[1] if axs[0].get_xlim()[1] > 1 else NS[-1], thresh, f"AUC {thresh:g}", ha="right", va="bottom", fontsize=7.5, color=COL["muted"])
-    axs[0].axhline(0.5, color=COL["muted"], lw=0.8)
-    note = (f"no head ≥ {thresh:g} in any frozen arm (best {best_all:.2f})" if n_over == 0
-            else f"{n_over} head×N cells ≥ {thresh:g} (best {best_all:.2f})")
-    axs[0].text(0.98, 0.04, note, transform=axs[0].transAxes, ha="right", va="bottom", fontsize=8, color=COL["ink"],
-                bbox=dict(boxstyle="round,pad=0.25", fc=COL["surface"], ec=COL["grid"]))
-    for q in want:
-        pts = sorted((a["N"], a["acc"]) for a in acc if a["qtype"] == q)
-        if not pts:
-            continue
-        ls = "-" if q == "char_at_frame" else "--"
-        axs[1].plot(*zip(*pts), marker=QMARK[q], color=COL["plain"], ls=ls)
-        for n, v in pts:
-            axs[1].annotate(f"{v:.2f}", (n, v), xytext=(0, 6), textcoords="offset points", ha="center", va="bottom", fontsize=7.2)
-        axs[1].annotate(q, pts[-1], xytext=(8, 0), textcoords="offset points", ha="left", va="center", fontsize=7.5, color=COL["ink"])
-        rows += [dict(panel="b_exact_match", qtype=q, arm="plain", series="deployed read", N=n, y=v) for n, v in pts]
-    for ax in axs:
-        xlog2(ax)
-        shade_train(ax)
-        ax.set_ylim(0, 1.05)
-    axs[0].set_ylabel("best single-head AUC, evidence vs the rest (per N)")
-    axs[1].set_ylabel("exact match, deployed read (images then question)")
-    axs[0].set_title("a  no single frozen head cleanly ranks the evidence")
-    axs[1].set_title("b  and the answer falls with N")
-    axs[0].legend(loc="lower left", bbox_to_anchor=(0.0, 0.08), fontsize=8)
-    if not acc:
-        axs[1].text(0.5, 0.5, "no deployed-grid accuracy rows\n(eval_summary.csv, run ∋ eval/grid)", transform=axs[1].transAxes,
-                    ha="center", va="center", fontsize=8, color=COL["muted"])
-    claim(fig, f"No single frozen head separates the evidence (best AUC {best_all:.2f} < {thresh:g}) — and exact match falls with N",
-          "a: max over 140 scanned heads (layers 12–27) of the evidence-vs-rest AUC of block mass, frozen arms; b: the faithful grid")
-    footer(fig, f"{OFFICIAL}.  Source: {rel(p)} (D2/D8 head scan; AUC per head × N, best head per N in the csv) + eval_summary.csv "
-                "rows with arm = plain, cond = base, run under outputs/diag/eval/grid (the deployed layout).")
-    save(fig, out, "F7_rank_vs_count", rows)
-    about(out, "F7", "F7_rank_vs_count", f"the best frozen head reaches AUC {best_all:.2f} (none ≥ {thresh:g}) at any N while exact "
-          "match falls with N", str(rel(p)) + " + eval_summary.csv", "official MMReD (DIAG D2/D8), frozen model")
-    return True
-
-
+# ----------------------------------------------------------------------------- F10 (margins.json)
 def fig_f10(out: Path, fits: Path, qtype=None, **_) -> bool:
     p = fits / "margins.json"
     if missing("F10", p):
@@ -994,13 +452,13 @@ def fig_f10(out: Path, fits: Path, qtype=None, **_) -> bool:
 
 
 # ----------------------------------------------------------------------------- CLI
-FIGS = {"f1": fig_f1, "f2": fig_f2, "f3": fig_f3, "f4": fig_f4, "f5": fig_f5, "f7": fig_f7, "f8": fig_f8, "f10": fig_f10}
+FIGS = {"f1": fig_f1, "f4": fig_f4, "f10": fig_f10}
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("fig", choices=list(FIGS) + ["all-available"])
-    ap.add_argument("--fits", type=Path, default=FITS_DEFAULT, help="dir with alpha/sharelaw/sharelaw_d3/margins/headscan.json")
+    ap.add_argument("--fits", type=Path, default=FITS_DEFAULT, help="dir with alpha.json and margins.json")
     ap.add_argument("--out", type=Path, default=OUT_DEFAULT)
     ap.add_argument("--layer", type=int, default=20, help="layer to draw for the JSON-driven figures")
     ap.add_argument("--qtype", default=None, help="restrict the JSON-driven figures to one question type")

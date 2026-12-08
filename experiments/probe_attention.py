@@ -17,12 +17,13 @@ the D2/D3 protocol); on the MCQ video datasets the prompt's last token, where th
 
 Arms: plain (paper layout, images then question, plain causal), qfirst (question-first, plain
 causal), fenced (question-first + fence + posreset), gated (fenced + oracle gate on the evidence
-frames). Knobs --attn-sharpen / --sharpen-from-layer / --attn-logn-sref act through module.scaling,
-so photograph and forward see the same temperature by construction. Evidence labels come from the
+frames). The sharpening knobs of the D3 cells run only from legacy/v2. Evidence labels come from the
 dataset (MMReD: core.mmred.evidence_frames; video: the protocol's labels), never from the model;
 rows without labels are skipped. --k-list fills --limit rows per stratum: the gold count on MMReD
 count qtypes, the needle count k on video rows.
 
+Anchor: VNBench planted, plain, L20 needle mass 0.030 -> 0.005 (N = 8 -> 128), filler 0.032 -> 0.091, prompt + sink
+0.90-0.94 (job 177467, s5_photo/SHARE_LAW.md e^s = 1.94); gated fence filler mass 0 (177538).
 Twin: legacy/v1/scripts/sparse/probe_attn_photo.py (+ selfgate/probe_headscan.py). Legacy
 layer numbers there were decoder module indices too (--layers 12,16,20,24,27).
 Outputs (run dir): mass.csv, block_mass.csv, samples.csv (first-token margin/accuracy), auc.json,
@@ -45,7 +46,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Sequence
+from typing import Any, Dict, FrozenSet, Iterator, List, Optional
 
 import numpy as np
 import torch
@@ -64,8 +65,8 @@ from core.mmred import NUMERIC_QTYPES, evidence_frames, frames, load_split, reco
 from core.mmred import stratified_order as mmred_stratified_order  # noqa: E402
 from core.model import get_layers, get_rope_index_fn  # noqa: E402
 from core.prompt import build_messages  # noqa: E402
-from experiments._diag_common import (ANSWER_PREFIX, QKCapture, answer_vocab, attention_dims, block_masses, cond_tag,  # noqa: E402
-                                      gold_index, margin_of, rank_auc, row_attention, set_logn, set_sharpen)
+from experiments._diag_common import (ANSWER_PREFIX, QKCapture, answer_vocab, attention_dims, block_masses,  # noqa: E402
+                                      gold_index, margin_of, rank_auc, row_attention)
 from experiments.evaluate import letter_readout, option_letters  # noqa: E402
 
 ARMS = ("plain", "qfirst", "fenced", "gated")
@@ -112,10 +113,6 @@ def build_parser() -> argparse.ArgumentParser:
     photo.add_argument("--arm", choices=ARMS, required=True)
     photo.add_argument("--layers", nargs="+", type=int, default=[12, 16, 20, 24, 27],
                        help="decoder module indices (0-based)")
-    photo.add_argument("--adapter", type=Path, default=None)
-    photo.add_argument("--attn-sharpen", type=float, default=0.0)
-    photo.add_argument("--sharpen-from-layer", type=int, default=12)
-    photo.add_argument("--attn-logn-sref", type=int, default=0)
     photo.add_argument("--max-pixels", type=int, default=0, help="processor's pixel bound per frame (0 = its default)")
     photo.add_argument("--max-seq-tokens", type=int, default=60000)
     photo.add_argument("--no-block-csv", action="store_true", help="skip block_mass.csv (large at N=128)")
@@ -226,8 +223,7 @@ def main() -> int:
         spec.split_name(args.protocol or spec.protocols[0], args.n_frames, args.split)
     out = args.output / f"{time.strftime('%Y%m%d_%H%M%S')}_{os.environ.get('SLURM_JOB_ID', 'local')}"
     out.mkdir(parents=True, exist_ok=True)
-    cond = cond_tag(args.attn_sharpen, args.sharpen_from_layer, args.attn_logn_sref)
-    (out / "config.json").write_text(json.dumps({**vars(args), "cond": cond, "rows": rows_name, "backbone": bspec.name,
+    (out / "config.json").write_text(json.dumps({**vars(args), "cond": "base", "rows": rows_name, "backbone": bspec.name,
                                                  "model_id": bspec.model_id}, indent=1, default=str))
     layout = "paper" if args.arm == "plain" else "question-first"
     fenced = args.arm in ("fenced", "gated")
@@ -239,15 +235,8 @@ def main() -> int:
     sid = bb.special_ids(bspec, tok)
     bb.set_max_pixels(bspec, processor, args.max_pixels)
     dims = attention_dims(model)
-    base_scaling = set_sharpen(layers, args.attn_sharpen, args.sharpen_from_layer)
-    if args.adapter is not None:
-        from peft import PeftModel
-
-        model = PeftModel.from_pretrained(model, str(args.adapter), is_trainable=False)
-        model.eval()
-        print(f"[model] adapter {args.adapter}", flush=True)
     hooks = FenceHooks(layers).install()
-    qk = QKCapture(layers, args.layers).install()        # post-wrap: LoRA'd projections
+    qk = QKCapture(layers, args.layers).install()
     nH = dims["n_heads"]
 
     mass_f = open(out / "mass.csv", "w", newline="")
@@ -296,7 +285,6 @@ def main() -> int:
             pos = reset_positions(base_pos, blocks, fin)
         cur = {kk: v for kk, v in enc.items() if kk != "attention_mask"} if fenced else dict(enc)
         qk.clear()
-        set_logn(layers, seq, args.attn_logn_sref, base_scaling)
         if mask is not None:
             hooks.set_mask(mask, rt.device)
         try:
@@ -351,8 +339,8 @@ def main() -> int:
         for r in csv.DictReader(fh):
             a = agg[(r["qtype"], int(r["k"]), int(r["layer"]))]
             a[0] += float(r["evid_mass"]); a[1] += float(r["nonevid_mass"]); a[2] += float(r["other_mass"]); a[3] += 1
-    lines = [f"=== ATTN PHOTO arm={args.arm} {spec.name}/{rows_name} qtypes={args.qtypes} cond={cond} "
-             f"adapter={args.adapter or 'none'} layers={args.layers} samples={totals['samples']} "
+    lines = [f"=== ATTN PHOTO arm={args.arm} {spec.name}/{rows_name} qtypes={args.qtypes} "
+             f"layers={args.layers} samples={totals['samples']} "
              f"(skips: {dict((k_, v) for k_, v in totals.items() if k_.startswith(('too', 'no_', 'lay', 'gold')))}) ==="]
     for (qt, k, L) in sorted(agg):
         a = agg[(qt, k, L)]

@@ -57,7 +57,6 @@ class BackboneSpec:
     rope: str = "1d"                            # "mrope" (Qwen-style 3-D, get_rope_index) | "1d" (arange)
     image_attention: str = "causal"             # "causal" | "bidirectional" (inside each image)
     layer_types: Optional[str] = None           # None | "config" (per-layer full/sliding from the text config)
-    lora_targets: Tuple[str, ...] = ("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj")
     probe_layers: Tuple[int, ...] = ()          # gate_capture defaults, legacy hidden-state numbering
     tokens_per_frame_512: int = 0               # LM tokens one native 512 px frame becomes (pinned by a tokenizer test)
     processor_kwargs: Mapping[str, Any] = field(default_factory=dict)   # e.g. tiling OFF for tile encoders
@@ -81,7 +80,7 @@ class BackboneSpec:
 def load_runtime(spec: BackboneSpec, *, attn_implementation: str = "sdpa", use_4bit: bool = True,
                  device_map: Any = "cuda") -> ModelRuntime:
     """Frozen backbone from its spec: 4-bit nf4 + double quant, bf16 compute, sdpa (4-D masks);
-    "eager" is refused. The model is put in eval(); LoRA adapters are attached by the experiments."""
+    "eager" is refused. The model is put in eval() and is never trained."""
     from transformers import AutoModelForImageTextToText, AutoProcessor, BitsAndBytesConfig
 
     if attn_implementation == "eager":
@@ -287,14 +286,3 @@ def fenced_setup(spec: BackboneSpec, model: Any, inputs: Dict[str, Any], blocks_
         window = int(text_config(model).sliding_window)
         return {"full_attention": mask, "sliding_attention": sliding_window_mask(mask, pos.reshape(-1, seq)[0].cpu(), window)}, pos
     return mask, pos
-
-
-# ----------------------------------------------------------------------------- geometry
-
-def attention_dims(spec: BackboneSpec, model: Any) -> Dict[str, Any]:
-    """Head geometry from the text config; mrope_section only exists for M-RoPE models."""
-    tc = text_config(model)
-    n_heads = int(tc.num_attention_heads)
-    return {"n_heads": n_heads, "n_kv": int(tc.num_key_value_heads),
-            "head_dim": int(getattr(tc, "head_dim", None) or tc.hidden_size // n_heads),
-            "mrope_section": list(tc.rope_scaling["mrope_section"]) if spec.rope == "mrope" else None}

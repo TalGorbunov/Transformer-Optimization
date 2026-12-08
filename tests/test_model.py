@@ -9,15 +9,13 @@ import os
 import sys
 from pathlib import Path
 
-import torch
-
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from core.constants import MODEL_ID
 from core.fence import frame_blocks, slot_positions
-from core.model import image_token_groups, special_ids
+from core.model import special_ids
 from core.prompt import build_messages
 
 NATIVE_TOKENS = 324   # 512 px render -> smart_resize 504 px -> (36/2)^2 merged patches
@@ -31,12 +29,6 @@ def _processor():
     except Exception as exc:
         print(f"  [skip] processor unavailable: {exc}")
         return None
-
-
-def test_image_token_groups_synthetic():
-    ids = torch.tensor([1, 9, 9, 9, 2, 9, 9, 3, 9])
-    assert image_token_groups(ids, image_pad_id=9) == [[1, 2, 3], [5, 6], [8]]
-    assert image_token_groups(torch.tensor([1, 2]), image_pad_id=9) == []
 
 
 def test_special_ids():
@@ -59,12 +51,11 @@ def test_layout_with_real_tokenizer():
     enc = p.apply_chat_template(msgs, add_generation_prompt=True, tokenize=True, return_dict=True, return_tensors="pt")
     ids = enc["input_ids"][0]
     sid = special_ids(p)
-    groups = image_token_groups(ids, sid["image_pad"])
-    assert [len(g) for g in groups] == [NATIVE_TOKENS] * 3
     vs = (ids == sid["vision_start"]).nonzero().flatten().tolist()
     slots = slot_positions(ids, sid["vision_end"])
     blocks = frame_blocks(vs, slots)
     assert len(blocks) == 3 and all(b - a == NATIVE_TOKENS + 2 for a, b in blocks)
+    assert all(int((ids[a + 1:b - 1] == sid["image_pad"]).sum()) == NATIVE_TOKENS for a, b in blocks)
     assert all(s == b - 1 for s, (a, b) in zip(slots, blocks))
     q_ids = p.tokenizer("How many steps did Daniel spend in the Kitchen?", add_special_tokens=False).input_ids
     text = ids.tolist()

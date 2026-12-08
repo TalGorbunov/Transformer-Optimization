@@ -6,6 +6,8 @@ qid split would leak frame identity) and reports per-qtype, per-N held-out accur
 accuracy, AUC, recall and specificity per (arm, layer). Twin: legacy/v1/scripts/sparse/train_gate.py
 (LR on L20 replica-slot states, >=0.999/frame on park). Also cross-N transfer (--train-runs /
 --test-runs) — the gate is trained at seq_len <= 16 and must hold at 32..128.
+Anchors: D4 fenced_qfirst L20 acc 0.975 / AUC 0.998 (outputs/diag/fits/gate_d4_train.csv); VNBench 2-fold by haystack
+L20 0.989 / 0.999 (s2_gate/fits/fold2_trainN16.json); --save-gate wrote gate_L20_fit{A,B}.npz and gate_L20_seq16train.npz.
 Usage:
   python experiments/gate_fit.py --runs outputs/diag/gate/N8/*/2*/ outputs/diag/gate/N16/*/2*/ --out outputs/diag/fits/gate_d4.json
   python experiments/gate_fit.py --train-runs outputs/diag/gate/N{8,16}/fenced_qfirst/2*/ --test-runs outputs/diag/gate/N{32,64,128}/fenced_qfirst/2*/ --out ...
@@ -25,14 +27,6 @@ import warnings
 
 warnings.filterwarnings("ignore", "Mean of empty slice")
 
-MLP_HIDDEN = 256   # --model mlp: one hidden layer; sprint D2 (2026-10-14) asks whether the logistic head is the limit
-
-
-def _layer_id(L):
-    """Layer label in the results: an int for a real layer, the '12+20+24' tag for --concat-layers."""
-    return L if isinstance(L, str) else int(L)
-
-
 def _load(paths: List[str]):
     caps = []
     for pat in paths:
@@ -47,58 +41,25 @@ def _load(paths: List[str]):
     return caps
 
 
-def _stack(caps, arm, features="slot", concat_layers=None):
-    """features: slot = X (the block's end token), pool = P (mean over the block's image tokens),
-    both = [X | P] concatenated per layer. The judge logits J (if captured) ride along in meta.
-    concat_layers: replace the per-layer axis by ONE pseudo-layer holding those layers' features
-    side by side (its label is the '12+20+24' tag)."""
+def _stack(caps, arm):
+    """(X [frames, layers, hidden], per-frame arrays, layer numbers) of every capture of one arm: X is the slot
+    state (the block's end token), float16 on disk and cast per layer slice in _fit_eval."""
     xs, meta = [], defaultdict(list)
     for m, z in caps:
         if m["arm"] != arm:
             continue
-        if features == "slot":
-            F = z["X"]
-        elif features == "pool":
-            if "P" not in z.files:
-                raise SystemExit(f"--features pool needs a capture made with --pool ({m.get('split_name')})")
-            F = z["P"]
-        else:
-            F = np.concatenate([z["X"], z["P"]], axis=2)
-        xs.append(F)                                       # float16 on disk; cast per layer slice in _fit_eval
+        xs.append(z["X"])
         for k in ("qid", "qtype", "N", "frame", "is_evid"):
             meta[k].append(z[k])
         meta["group"].append(z["group"] if "group" in z.files else z["qid"])   # pre-seam captures: group = qid
-        if "J" in z.files:
-            meta["J"].append(z["J"]); meta["judge_words"] = m.get("judge_words")
         layers = z["layers"].tolist()
     if not xs:
         return None, None, None
-    out = {k: np.concatenate(v) for k, v in meta.items() if k != "judge_words"}
-    if "judge_words" in meta:
-        out["judge_words"] = meta["judge_words"]
-    X = np.concatenate(xs)
-    if concat_layers:
-        missing = [L for L in concat_layers if L not in layers]
-        if missing:
-            raise SystemExit(f"--concat-layers {missing} not among the capture's layers {layers}")
-        X = np.concatenate([X[:, layers.index(L)] for L in concat_layers], axis=1)[:, None, :]
-        layers = ["+".join(str(L) for L in concat_layers)]
-    return X, out, layers
+    return np.concatenate(xs), {k: np.concatenate(v) for k, v in meta.items()}, layers
 
 
-def _judge_score(meta):
-    """Training-free per-block score: log P(yes) - log P(no) over the judge's first answer token
-    (logsumexp over the spelling variants), from the J array of a --judge capture."""
-    J = meta["J"].astype(np.float64)
-    words = meta["judge_words"]
-    yes = [i for i, w in enumerate(words) if w.strip().lower() == "yes"]
-    no = [i for i, w in enumerate(words) if w.strip().lower() == "no"]
-    lse = lambda a: np.log(np.exp(a - a.max(1, keepdims=True)).sum(1)) + a.max(1)
-    return lse(J[:, yes]) - lse(J[:, no])
-
-
-def _fit_eval(Xtr, ytr, Xte, C=1.0, model="logistic", seed=0):
-    """Returns a per-frame score whose sign is the keep decision (score > 0 keeps), for either head."""
+def _fit_eval(Xtr, ytr, Xte, C=1.0):
+    """Returns a per-frame score whose sign is the keep decision (score > 0 keeps) and the fitted head."""
     from sklearn.linear_model import LogisticRegression
 
     # Captures are stored in float16; a dimension beyond its range (Gemma 3 has one at depth > 0.8)
@@ -106,13 +67,6 @@ def _fit_eval(Xtr, ytr, Xte, C=1.0, model="logistic", seed=0):
     Xtr = np.nan_to_num(Xtr.astype(np.float32), nan=0.0, posinf=65504.0, neginf=-65504.0)
     Xte = np.nan_to_num(Xte.astype(np.float32), nan=0.0, posinf=65504.0, neginf=-65504.0)
     mu, sd = Xtr.mean(0), Xtr.std(0) + 1e-6
-    if model == "mlp":
-        from sklearn.neural_network import MLPClassifier
-
-        clf = MLPClassifier(hidden_layer_sizes=(MLP_HIDDEN,), early_stopping=True, max_iter=200, random_state=seed)
-        clf.fit((Xtr - mu) / sd, ytr)
-        p_yes = np.clip(clf.predict_proba((Xte - mu) / sd)[:, 1], 1e-7, 1 - 1e-7)
-        return np.log(p_yes / (1 - p_yes)), clf                     # log-odds: the same sign rule as the logistic head
     clf = LogisticRegression(max_iter=3000, C=C)
     clf.fit((Xtr - mu) / sd, ytr)
     return clf.decision_function((Xte - mu) / sd), clf
@@ -184,9 +138,6 @@ def main() -> int:
     ap.add_argument("--train-n", nargs="*", type=int, default=None, help="with --folds: train only on frames from these N; test on every N")
     ap.add_argument("--C", type=float, default=1.0)
     ap.add_argument("--per-qtype", action="store_true", help="also fit one classifier per qtype")
-    ap.add_argument("--features", choices=["slot", "pool", "both"], default="slot", help="readout: block end token / mean of image tokens / both")
-    ap.add_argument("--model", choices=["logistic", "mlp"], default="logistic", help="the head: logistic regression (the gate) or a one-hidden-layer MLP (sprint D2 control)")
-    ap.add_argument("--concat-layers", nargs="+", type=int, default=None, help="fit ONE head on these layers' features side by side instead of one head per layer")
     ap.add_argument("--per-task-fold", action="store_true", help="with --folds: fit one classifier per qtype (its own frames only) instead of one pooled classifier")
     ap.add_argument("--leave-one-task-out", action="store_true", help="with --runs: fit on every other qtype, test on the held-out one (task-agnosticism)")
     ap.add_argument("--save-gate", type=Path, default=None, help="fit ONE gate on every frame of the (single) arm at --save-layer and save it as npz (layer, mu, sd, w, b) for evaluate.py --gate-npz")
@@ -196,24 +147,23 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     rng = np.random.RandomState(args.seed)
-    results: Dict[str, Any] = {"mode": "heldout" if args.runs else "transfer", "cells": [],
-                               "model": args.model, "concat_layers": args.concat_layers}
+    results: Dict[str, Any] = {"mode": "heldout" if args.runs else "transfer", "cells": []}
     if args.runs and args.leave_one_task_out:
         caps = _load(args.runs)
         results["mode"] = "leave-one-task-out"
         for arm in sorted({m["arm"] for m, _ in caps}):
-            X, meta, layers = _stack(caps, arm, args.features, args.concat_layers)
+            X, meta, layers = _stack(caps, arm)
             y = meta["is_evid"].astype(int)
             for li, L in enumerate(layers):
                 s = np.full(len(y), np.nan)
                 for qt in sorted(set(meta["qtype"].tolist())):
                     te, tr = np.where(meta["qtype"] == qt)[0], np.where(meta["qtype"] != qt)[0]
-                    s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C, model=args.model, seed=args.seed)
-                cell = {"arm": arm, "layer": _layer_id(L), "fit": "leave-one-task-out", "features": args.features, "model": args.model,
+                    s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C)
+                cell = {"arm": arm, "layer": int(L), "fit": "leave-one-task-out", "features": "slot",
                         "test": _table(y, s, meta, np.arange(len(y)))}
                 results["cells"].append(cell)
                 a = cell["test"]["all"]
-                print(f"{arm:14s} L{L!s:<8} {args.model} leave-one-task-out: acc {a['acc']:.4f} auc {a['auc']:.4f} recall@spec99 {a['recall@spec99']:.3f} n={a['n']} | "
+                print(f"{arm:14s} L{L!s:<8} leave-one-task-out: acc {a['acc']:.4f} auc {a['auc']:.4f} recall@spec99 {a['recall@spec99']:.3f} n={a['n']} | "
                       + " ".join(f"{q} {v['auc']:.3f}" for q, v in cell["test"].items() if q != "all" and "@N" not in q), flush=True)
     elif args.runs and args.folds > 1:
         # Group K-fold: every group (video) is held out once; the classifier is trained on the other
@@ -222,10 +172,9 @@ def main() -> int:
         # are the same image files at every N, so the split must be by video, not by N.
         results["mode"] = f"group-{args.folds}fold"
         results["train_n"] = args.train_n
-        results["features"] = args.features
         caps = _load(args.runs)
         for arm in sorted({m["arm"] for m, _ in caps}):
-            X, meta, layers = _stack(caps, arm, args.features, args.concat_layers)
+            X, meta, layers = _stack(caps, arm)
             y = meta["is_evid"].astype(int)
             key = meta["group"] if args.group_by == "group" else meta["qid"]
             groups = np.unique(key)
@@ -234,9 +183,7 @@ def main() -> int:
             fold = np.array([fold_of[g] for g in key.tolist()])
             in_train_n = np.isin(meta["N"], args.train_n) if args.train_n else np.ones(len(y), bool)
             P = _position_features(meta)[:, None, :]             # pseudo-layer -1 = position only
-            # pseudo-layer -2 = the per-block judge (no training; scored on the same held-out folds)
-            pseudo = [(-1, -1)] + ([(-2, -2)] if "J" in meta else [])
-            for li, L in pseudo + list(enumerate(layers)):
+            for li, L in [(-1, -1)] + list(enumerate(layers)):
                 F = P if li == -1 else X
                 per_fold = []
                 for k in range(args.folds):
@@ -245,20 +192,18 @@ def main() -> int:
                     if len(set(y[tr].tolist())) < 2 or len(te) == 0:
                         continue
                     s = np.zeros(len(y))
-                    if li == -2:
-                        s[te] = _judge_score(meta)[te]
-                    elif args.per_task_fold:
+                    if args.per_task_fold:
                         for qt in sorted(set(meta["qtype"][te].tolist())):
                             trq = tr[meta["qtype"][tr] == qt]; teq = te[meta["qtype"][te] == qt]
                             if len(set(y[trq].tolist())) < 2 or len(teq) == 0:
                                 s[teq] = np.nan
                                 continue
-                            s[teq], _ = _fit_eval(F[trq, max(li, 0)], y[trq], F[teq, max(li, 0)], args.C, model=args.model, seed=args.seed)
+                            s[teq], _ = _fit_eval(F[trq, max(li, 0)], y[trq], F[teq, max(li, 0)], args.C)
                         te = te[~np.isnan(s[te])]
                         if len(te) == 0:
                             continue
                     else:
-                        s[te], _ = _fit_eval(F[tr, max(li, 0)], y[tr], F[te, max(li, 0)], args.C, model=args.model, seed=args.seed)
+                        s[te], _ = _fit_eval(F[tr, max(li, 0)], y[tr], F[te, max(li, 0)], args.C)
                     per_fold.append(_table(y, s, meta, te))
                 names = sorted({n for t in per_fold for n in t})
                 agg = {}
@@ -268,13 +213,13 @@ def main() -> int:
                     agg[n]["auc_sd"] = float(np.nanstd([v["auc"] for v in vals]))
                     agg[n]["n"] = int(sum(v["n"] for v in vals))
                     agg[n]["folds"] = len(vals)
-                tag = {-1: "POS", -2: "JUDGE"}.get(L, f"L{L}") if not isinstance(L, str) else f"L{L}"
-                cell = {"arm": arm, "layer": _layer_id(L), "fit": f"group-{args.folds}fold" + ("-pertask" if args.per_task_fold and li >= 0 else ""),
-                        "features": "judge" if li == -2 else ("position" if li == -1 else args.features), "train_n": args.train_n,
-                        "model": args.model if li >= 0 else "none", "groups": int(len(groups)), "test": agg}
+                tag = "POS" if L == -1 else f"L{L}"
+                cell = {"arm": arm, "layer": int(L), "fit": f"group-{args.folds}fold" + ("-pertask" if args.per_task_fold and li >= 0 else ""),
+                        "features": "position" if li == -1 else "slot", "train_n": args.train_n,
+                        "groups": int(len(groups)), "test": agg}
                 results["cells"].append(cell)
                 a = agg.get("all", {})
-                print(f"{arm:14s} {tag:<8s} {cell['features']:8s} {cell['model']} {args.folds}-fold by {args.group_by} (train N={args.train_n or 'all'}): "
+                print(f"{arm:14s} {tag:<8s} {cell['features']:8s} {args.folds}-fold by {args.group_by} (train N={args.train_n or 'all'}): "
                       f"acc {a.get('acc', float('nan')):.4f} bal {a.get('bal_acc', float('nan')):.4f} "
                       f"auc {a.get('auc', float('nan')):.4f} +- {a.get('auc_sd', float('nan')):.4f} "
                       f"recall@spec95 {a.get('recall@spec95', float('nan')):.3f} prec@spec95 {a.get('precision@spec95', float('nan')):.3f} n={a.get('n')}", flush=True)
@@ -282,7 +227,7 @@ def main() -> int:
         caps = _load(args.runs)
         arms = sorted({m["arm"] for m, _ in caps})
         for arm in arms:
-            X, meta, layers = _stack(caps, arm, args.features, args.concat_layers)
+            X, meta, layers = _stack(caps, arm)
             y = meta["is_evid"].astype(int)
             key = meta["group"] if args.group_by == "group" else meta["qid"]
             samples = np.unique(key)
@@ -293,40 +238,40 @@ def main() -> int:
             tr = np.array([i for i in range(len(y)) if key[i] not in val])
             for li, L in enumerate(layers):
                 s = np.zeros(len(y))
-                s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C, model=args.model, seed=args.seed)
-                cell = {"arm": arm, "layer": _layer_id(L), "fit": "pooled", "model": args.model, "train_frames": int(len(tr)), "test": _table(y, s, meta, te)}
+                s[te], _ = _fit_eval(X[tr, li], y[tr], X[te, li], args.C)
+                cell = {"arm": arm, "layer": int(L), "fit": "pooled", "train_frames": int(len(tr)), "test": _table(y, s, meta, te)}
                 results["cells"].append(cell)
-                print(f"{arm:14s} L{L!s:<8} {args.model} pooled  held-out acc {cell['test']['all']['acc']:.4f} bal {cell['test']['all']['bal_acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']} (by {args.group_by})")
+                print(f"{arm:14s} L{L!s:<8} pooled  held-out acc {cell['test']['all']['acc']:.4f} bal {cell['test']['all']['bal_acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']} (by {args.group_by})")
                 if args.per_qtype:
                     per = {}
                     for qt in sorted(set(meta["qtype"].tolist())):
                         trq = tr[meta["qtype"][tr] == qt]; teq = te[meta["qtype"][te] == qt]
                         if len(set(y[trq].tolist())) < 2 or len(teq) == 0:
                             continue
-                        sq, _ = _fit_eval(X[trq, li], y[trq], X[teq, li], args.C, model=args.model, seed=args.seed)
+                        sq, _ = _fit_eval(X[trq, li], y[trq], X[teq, li], args.C)
                         per[qt] = _scores(y[teq], sq)
-                    results["cells"].append({"arm": arm, "layer": _layer_id(L), "fit": "per-qtype", "model": args.model, "test": per})
+                    results["cells"].append({"arm": arm, "layer": int(L), "fit": "per-qtype", "test": per})
     else:
         caps_tr, caps_te = _load(args.train_runs), _load(args.test_runs)
         for arm in sorted({m["arm"] for m, _ in caps_tr}):
-            Xtr, mtr, layers = _stack(caps_tr, arm, args.features, args.concat_layers)
-            Xte, mte, _ = _stack(caps_te, arm, args.features, args.concat_layers)
+            Xtr, mtr, layers = _stack(caps_tr, arm)
+            Xte, mte, _ = _stack(caps_te, arm)
             if Xte is None:
                 continue
             for li, L in enumerate(layers):
-                s, _ = _fit_eval(Xtr[:, li], mtr["is_evid"].astype(int), Xte[:, li], args.C, model=args.model, seed=args.seed)
+                s, _ = _fit_eval(Xtr[:, li], mtr["is_evid"].astype(int), Xte[:, li], args.C)
                 idx = np.arange(len(s))
-                cell = {"arm": arm, "layer": _layer_id(L), "fit": "transfer", "model": args.model, "train_frames": int(len(Xtr)),
+                cell = {"arm": arm, "layer": int(L), "fit": "transfer", "train_frames": int(len(Xtr)),
                         "test": _table(mte["is_evid"].astype(int), s, mte, idx)}
                 results["cells"].append(cell)
-                print(f"{arm:14s} L{L!s:<8} {args.model} transfer acc {cell['test']['all']['acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']}")
+                print(f"{arm:14s} L{L!s:<8} transfer acc {cell['test']['all']['acc']:.4f} auc {cell['test']['all']['auc']:.4f} n={cell['test']['all']['n']}")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     if args.save_gate is not None:
         caps = _load(args.runs or args.train_runs)
         arms = sorted({m["arm"] for m, _ in caps})
         if len(arms) != 1 or args.save_layer is None:
             raise SystemExit("--save-gate needs captures of ONE arm and --save-layer L")
-        X, meta, layers = _stack(caps, arms[0], "slot")
+        X, meta, layers = _stack(caps, arms[0])
         y = meta["is_evid"].astype(int)
         keep = np.ones(len(y), dtype=bool)
         if args.train_groups_file is not None:

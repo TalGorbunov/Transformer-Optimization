@@ -1,4 +1,4 @@
-"""Shared pieces of the DIAG instruments (probe_hahn.py, probe_attention.py, evaluate.py knobs).
+"""Shared pieces of the DIAG instruments (probe_hahn.py, probe_attention.py).
 
 Everything here is eval-only and model-agnostic apart from the Qwen2.5-VL attention geometry
 (28 heads, 4 KV heads, head_dim 128, M-RoPE section [16, 24, 24]) which is read from the config.
@@ -10,17 +10,14 @@ Everything here is eval-only and model-agnostic apart from the Qwen2.5-VL attent
   * QKCapture: forward hooks on q_proj / k_proj (post-PEFT-wrap, so LoRA'd projections are seen)
     and on the rotary (cos, sin) the text model hands every decoder layer; row_attention()
     recomputes one query row's softmax over all keys exactly as Qwen2_5_VLAttention does
-    (scores = q.k * module.scaling + additive mask) — sdpa never exposes weights;
-  * temperature (tau) and log-N logit scaling knobs: both act through module.scaling, so the
-    recomputed photograph and the model's own forward are the same number by construction.
+    (scores = q.k * module.scaling + additive mask) — sdpa never exposes weights.
 
-Twins: legacy/v1/scripts/sparse/probe_attn_photo.py (photograph), probe_hahn_gated.py (pairs,
---attn-logn-sref), the S10b --attn-sharpen hook. Layer numbers for scaling knobs are DECODER
-MODULE indices (0-based); hidden-state layer numbers follow the legacy convention (see probe_hahn).
+Twins: legacy/v1/scripts/sparse/probe_attn_photo.py (photograph), probe_hahn_gated.py (pairs). The
+temperature / log-N scaling knobs of the D3 cells live in legacy/v2/experiments/_diag_common.py.
+Hidden-state layer numbers follow the legacy convention (see probe_hahn).
 """
 from __future__ import annotations
 
-import math
 import random
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -197,31 +194,6 @@ def attention_dims(model: Any) -> Dict[str, Any]:
             "mrope_section": list(tc.rope_scaling["mrope_section"])}
 
 
-def attn_modules(layers: Any) -> List[Any]:
-    return [ly.self_attn for ly in layers]
-
-
-def set_sharpen(layers: Any, tau: float, from_layer: int) -> float:
-    """S10b/S0 static sharpening: module.scaling *= tau on decoder modules >= from_layer.
-    Returns the base scaling. tau <= 0 or 1 = no-op (byte-identical anchor)."""
-    mods = attn_modules(layers)
-    base = float(mods[0].scaling)
-    if tau and tau > 0 and tau != 1.0:
-        for i, m in enumerate(mods):
-            if i >= from_layer:
-                m.scaling = base * float(tau)
-    return base
-
-
-def set_logn(layers: Any, seq_len: int, sref: int, base: float) -> None:
-    """Legacy --attn-logn-sref: scaling = base * ln(seq_len) / ln(sref) on every decoder module,
-    set per forward with the prompt's token length. sref <= 0 = off."""
-    if sref and sref > 0:
-        s = base * math.log(max(int(seq_len), 2)) / math.log(int(sref))
-        for m in attn_modules(layers):
-            m.scaling = s
-
-
 class QKCapture:
     """Forward hooks that keep q_proj / k_proj outputs of chosen decoder modules and the rotary
     (cos, sin) passed to decoder module 0. Install AFTER any PEFT wrap so the LoRA'd projections
@@ -336,13 +308,3 @@ def encode_prompt(processor: Any, frames: Sequence[Any], question: str, layout: 
     enc["input_ids"] = torch.cat([enc["input_ids"], pre], dim=1)
     enc["attention_mask"] = torch.ones_like(enc["input_ids"])
     return move_to_device(enc, device)
-
-
-def cond_tag(tau: float, from_layer: int, sref: int) -> str:
-    """Condition label used in run-dir names and CSVs: base | tau<t>[L<from>] | logn<sref>."""
-    parts = []
-    if tau and tau > 0 and tau != 1.0:
-        parts.append(f"tau{tau:g}" + (f"L{from_layer}" if from_layer else ""))
-    if sref and sref > 0:
-        parts.append(f"logn{sref}")
-    return "_".join(parts) if parts else "base"

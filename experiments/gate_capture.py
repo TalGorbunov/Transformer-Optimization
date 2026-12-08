@@ -15,10 +15,9 @@ Layer numbers follow the legacy convention (hidden_states[L] = output of decoder
 the default is the backbone spec's probe_layers.
 Output (run dir): capture.npz with X[n_frames_total, n_layers, hidden] float16, plus per-frame
 arrays qid, group (held-out key: qid on MMReD, video_id on video), qtype, N, frame, is_evid,
-gold; meta.json. One arm per invocation. On the batched path two more readouts of the same
-blocks: --pool stores P (mean of the block's image-token states, same layers) and --judge TEXT
-stores J (the first-token logits of a per-block yes/no judge: prefix + block + TEXT + assistant
-opener, JUDGE_WORDS order) — the readout comparison of SCALEUP stage 2b (slot vs pooled vs judge).
+gold; meta.json. One arm per invocation.
+Anchors: fenced_qfirst on MMReD seq_len_8 train, 50 rows/qtype -> gate_fit L20 acc 0.975 / AUC 0.998 (D4);
+VNBench planted N16 -> L20 0.989 / 0.999 held out by haystack (jobs 175646 + 175897).
 Usage:
   python experiments/gate_capture.py --config seq_len_8 --split train --arm fenced_qfirst --limit 20 --output outputs/diag/gate/N8/fenced_qfirst
   python experiments/gate_capture.py --dataset herbench --protocol planted --n-frames 16 --arm fenced_qfirst --limit 50 --output ...
@@ -52,7 +51,6 @@ from core.model import get_layers  # noqa: E402
 from core.prompt import ARMS, build_messages  # noqa: E402
 
 CAPTURE_ARMS = tuple(a for a in ARMS if ARMS[a].gate == "none")
-JUDGE_WORDS = ("Yes", "No", "yes", "no", " Yes", " No")     # first answer token of the per-block judge; stored in this order
 
 
 def main() -> int:
@@ -68,12 +66,9 @@ def main() -> int:
     ap.add_argument("--arm", choices=CAPTURE_ARMS, required=True)
     ap.add_argument("--limit", type=int, default=50, help="rows per qtype (class-interleaved order)")
     ap.add_argument("--hs-layers", nargs="+", type=int, default=None, help="legacy convention (1-based tuple index); default: the backbone's probe_layers")
-    ap.add_argument("--adapter", type=Path, default=None)
     ap.add_argument("--max-seq-tokens", type=int, default=60000)
     ap.add_argument("--fast", action="store_true", help="fenced arms through the batched path (core.fastpath)")
     ap.add_argument("--chunk-tokens", type=int, default=16000)
-    ap.add_argument("--pool", action="store_true", help="--fast: also store the mean of each block's image-token states (P, same layers)")
-    ap.add_argument("--judge", default=None, help="--fast: per-block yes/no judge instruction appended after the frame; stores J [frames, |JUDGE_VOCAB|]")
     ap.add_argument("--frame-set", default=None, help="video datasets: stored frames to read (native | 512)")
     ap.add_argument("--max-pixels", type=int, default=0, help="processor's own bound on pixels per frame (0 = its default)")
     ap.add_argument("--seed", type=int, default=0)
@@ -114,35 +109,18 @@ def main() -> int:
 
     rt = bb.load_runtime(bspec)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
-    base_model = model                                    # positions from the unwrapped model
+    base_model = model
     layers = get_layers(model)
     sid = bb.special_ids(bspec, tok)
     bb.set_max_pixels(bspec, processor, args.max_pixels)
     if args.fast and not ARMS[args.arm].fence:
         raise SystemExit("--fast is the batched FENCED path; choose a fenced arm")
-    if (args.pool or args.judge) and not args.fast:
-        raise SystemExit("--pool / --judge run on the batched path (--fast)")
-    judge_ids = judge_vocab = None
-    if args.judge:
-        judge_ids = tok.encode(args.judge, add_special_tokens=False)
-        judge_vocab = []
-        for w in JUDGE_WORDS:
-            ids_w = tok.encode(w, add_special_tokens=False)
-            if len(ids_w) != 1:
-                raise SystemExit(f"judge word {w!r} is not one token for {bspec.name}: {ids_w}")
-            judge_vocab.append(ids_w[0])
-    if args.adapter is not None:
-        from peft import PeftModel
-
-        model = PeftModel.from_pretrained(model, str(args.adapter), is_trainable=False)
-        model.eval()
     capture_mods = [L - 1 for L in hs_layers]
     hooks = FenceHooks(layers, capture_layers=capture_mods)
     if not args.fast:
         hooks.install()
 
     X, qids, groups, qts, Ns, fidx, lab, golds = [], [], [], [], [], [], [], []
-    Pm, J = [], []                                          # pooled states / judge logits (--pool / --judge)
     totals = defaultdict(int)
     t0 = time.time()
     all_samples = spec.load(data_root, split_name, args.qtypes)
@@ -162,19 +140,13 @@ def main() -> int:
                 try:
                     r = fenced_forward(bspec, model, base_model, processor, list(s.frame_paths), spec.question_text(s),
                                        layout=layout, system_prompt=spec.system_prompt, capture_layers=capture_mods,
-                                       pool_layers=capture_mods if args.pool else (), judge_ids=judge_ids,
-                                       judge_vocab=judge_vocab or (), decode=False, chunk_tokens=args.chunk_tokens)
+                                       decode=False, chunk_tokens=args.chunk_tokens)
                 except ValueError as exc:
                     totals["layout_skip"] += 1
                     print(f"  [skip] {s.qid}: {exc}", flush=True)
                     continue
                 NF = s.n_frames
                 hs_fast = [r.slot_states[m].numpy().astype(np.float16) for m in capture_mods]      # each [NF, hidden]
-                if args.pool:
-                    ps_fast = [r.pool_states[m].numpy().astype(np.float16) for m in capture_mods]
-                    Pm.extend(np.stack([p[t] for p in ps_fast]) for t in range(NF))
-                if args.judge:
-                    J.extend(r.judge_logits.numpy().astype(np.float32))
                 for t in range(NF):
                     X.append(np.stack([h[t] for h in hs_fast]))
                     qids.append(s.qid); groups.append(s.group); qts.append(qtype); Ns.append(NF); fidx.append(t)
@@ -227,20 +199,13 @@ def main() -> int:
                 print(f"  {totals['rows']} rows, {len(X)} frames ({time.time() - t0:.0f}s)", flush=True)
         totals[f"rows_{qtype}"] = n_done
     hooks.remove()
-    extra = {}
-    if args.pool:
-        extra["P"] = np.stack(Pm) if Pm else np.zeros((0, len(capture_mods), 1), np.float16)
-    if args.judge:
-        extra["J"] = np.stack(J) if J else np.zeros((0, len(judge_vocab)), np.float32)
-        extra["judge_vocab"] = np.array(judge_vocab)
     np.savez_compressed(out / "capture.npz", X=np.stack(X) if X else np.zeros((0, len(capture_mods), 1), np.float16),
                         qid=np.array(qids), group=np.array(groups), qtype=np.array(qts), N=np.array(Ns),
-                        frame=np.array(fidx), is_evid=np.array(lab), gold=np.array(golds), layers=np.array(hs_layers), **extra)
+                        frame=np.array(fidx), is_evid=np.array(lab), gold=np.array(golds), layers=np.array(hs_layers))
     meta = {"arm": args.arm, "layout": layout, "fenced": fenced, "dataset": spec.name, "backbone": bspec.name,
             "split_name": split_name, "config": args.config, "protocol": args.protocol, "n_frames": args.n_frames,
             "split": args.split, "hs_layers": hs_layers, "frame_set": getattr(spec, "frame_set", None),
             "max_pixels": args.max_pixels, "path": "fast" if args.fast else "dense", "frames": len(X), "pos_rate": float(np.mean(lab)) if lab else None,
-            "pool": bool(args.pool), "judge": args.judge, "judge_words": list(JUDGE_WORDS) if args.judge else None,
             **totals}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))
     print(json.dumps(meta, indent=1)); print("wrote", out)

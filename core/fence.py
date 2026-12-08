@@ -21,7 +21,7 @@ Rules the mask must satisfy (each is one test):
 """
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 import torch
 
@@ -140,19 +140,6 @@ def find_subseq(hay: List[int], needle: List[int]) -> List[int]:
         if hay[i : i + n] == needle:
             out.append(i)
     return out
-
-
-def find_question_spans(ids: List[int], tokenizer: Any, question: str,
-                        expected_occurrences: int) -> Optional[List[Span]]:
-    """Locate the question's token span(s) (1 in the paper layouts, N+1 with replicas).
-    Tokenization is context-dependent: retokenize with a few leading-context variants until
-    the occurrence count matches. Twin: fencing.py:138 (verbatim)."""
-    for pre in ("", " ", "\n"):
-        needle = tokenizer(pre + question, add_special_tokens=False).input_ids
-        occ = find_subseq(ids, needle)
-        if len(occ) == expected_occurrences:
-            return [(o, o + len(needle)) for o in occ]
-    return None
 
 
 # ------------------------------------------------------------------------- hooks
@@ -277,23 +264,6 @@ def layout_blocks(input_ids_1d: torch.Tensor, layout: str, sid: Dict[str, int], 
     else:
         raise ValueError(f"unknown layout {layout!r}")
     return blocks, blocks[-1][1]
-
-
-def fenced_setup(inputs: Dict[str, Any], blocks: Sequence[Span], fin_start: int,
-                 keep: Optional[Sequence[bool]], rope_fn: Any) -> Tuple[torch.Tensor, torch.Tensor]:
-    """(mask_2d, position_ids) for one forward: the fence mask with the gate's hidden columns
-    (keep=None or all-True = no gate) and the per-block position reset over the model's own
-    M-RoPE positions. Shared by train.py and evaluate.py so the val metric IS the test metric.
-    Qwen-signature form (rope_fn = get_rope_index); the spec-aware form every new caller uses is
-    core.backbones.base.fenced_setup(spec, model, inputs, blocks, fin_start, keep)."""
-    ids = inputs["input_ids"]
-    seq = int(ids.shape[1])
-    hide = hide_cols_for(blocks, keep) if keep is not None else []
-    mask = build_block_mask(seq, blocks, hide)
-    with torch.no_grad():
-        base_pos, _ = rope_fn(ids, image_grid_thw=inputs.get("image_grid_thw"),
-                              attention_mask=inputs.get("attention_mask"))
-    return mask, reset_positions(base_pos, blocks, fin_start)
 
 
 def greedy_decode(model: Any, hooks: "FenceHooks", inputs: Dict[str, Any], setup_fn: Any, *,

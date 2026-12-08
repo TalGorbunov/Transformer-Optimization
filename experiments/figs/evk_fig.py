@@ -8,7 +8,6 @@ import csv
 import glob
 import math
 import os
-from collections import defaultdict
 
 import matplotlib
 matplotlib.use("Agg")

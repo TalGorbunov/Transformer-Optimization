@@ -10,7 +10,7 @@
 # experiments/gate_capture.py: per-frame slot states under one (layout x fence) arm. DIAG D4 / SCALEUP S2.
 # Knobs (env; lists space-separated): DATASET (mmred) BACKBONE (qwen2.5-vl-7b) ARM (fenced_qfirst)
 #   MMReD:  SPLIT (seq_len_8_train)            video: PROTOCOL (planted) N (16) SPLIT (test)
-#   QTYPES ("" = all) / QTYPES_FILE  LIMIT (50)  HS_LAYERS ("" = the backbone's probe_layers)  ADAPTER  MAX_SEQ (60000)  EXTRA  OUTPUT
+#   QTYPES ("" = all) / QTYPES_FILE  LIMIT (50)  HS_LAYERS ("" = the backbone's probe_layers)  MAX_SEQ (60000)  FAST  EXTRA  OUTPUT
 # Submit:  sbatch -p a100-public --qos=12h_4g --time=02:00:00 --export=ALL,SPLIT=seq_len_8_train,ARM=fenced_qfirst sbatch/gate_capture.sbatch
 #          sbatch ... --export=ALL,DATASET=herbench,PROTOCOL=planted,N=16,ARM=fenced_qfirst sbatch/gate_capture.sbatch
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
@@ -31,4 +31,4 @@ HS_ARGS=(); if [ -n "${HS_LAYERS:-}" ]; then read -r -a HS_ARR <<< "$HS_LAYERS";
 QT_ARGS=(); if [ -n "${QTYPES_FILE:-}" ]; then mapfile -t QT_ARR < <(grep -vE '^\s*#|^\s*$' "$QTYPES_FILE"); QT_ARGS=(--qtypes "${QT_ARR[@]}"); elif [ -n "${QTYPES:-}" ]; then read -r -a QT_ARR <<< "$QTYPES"; QT_ARGS=(--qtypes "${QT_ARR[@]}"); fi
 run_logged "$OUTPUT" python -u experiments/gate_capture.py --dataset "$DATASET" --backbone "$BACKBONE" --data-root "$DATA_ROOT" \
     "${DATA_ARGS[@]}" --arm "$ARM" "${QT_ARGS[@]}" --limit "${LIMIT:-50}" "${HS_ARGS[@]}" --max-seq-tokens "${MAX_SEQ:-60000}" \
-    ${FRAME_SET:+--frame-set "$FRAME_SET"} ${MAX_PIXELS:+--max-pixels "$MAX_PIXELS"} ${FAST:+--fast} ${ADAPTER:+--adapter "$ADAPTER"} ${EXTRA:-} --output "$OUTPUT"
+    ${FRAME_SET:+--frame-set "$FRAME_SET"} ${MAX_PIXELS:+--max-pixels "$MAX_PIXELS"} ${FAST:+--fast} ${EXTRA:-} --output "$OUTPUT"

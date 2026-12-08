@@ -8,14 +8,15 @@
 #SBATCH --mem=48G
 #SBATCH --output=logs/%x-%j.out
 # UNIT baseline (plan 2026-10-06): how well does the frozen model perceive one evidence unit by itself?
-# Three unfenced regimes, all through the model's own output, several units chained in ONE job:
+# Two unfenced regimes, both through the model's own output, several units chained in ONE job (the regime-D judge,
+# the model's own per-unit yes/no, closed 2026-10-10, runs only from legacy/v2):
 #   REGIME=T  evaluate.py --no-frames                      the question alone (floor; text-answerable tasks)
 #   REGIME=E  evaluate.py --unit $u --res $RES             ONLY the evidence units, official layout (perception ceiling)
-#   REGIME=D  unit_judge.py --unit $u --res $RES           per-unit yes/no vs hard + easy negatives (detection)
-# Knobs (env; lists space-separated; NO commas): DATASET (herbench|minerva|vnbench|mmred) BACKBONE (qwen2.5-vl-7b) REGIME ("T", "E", "D" or "T E D" in order)
+# Anchors: VNBench T 0.250 / E frame lo 0.880 (175208 / 175209); HERBench T 0.388 / E frame hi 0.633 (170568 / 170570).
+# Knobs (env; lists space-separated; NO commas): DATASET (herbench|minerva|vnbench|mmred) BACKBONE (qwen2.5-vl-7b) REGIME ("T", "E" or "T E")
 #   UNITS ("frame clip3_d1 clip5_d1 clip5_d2 clip9_d2")  RES (lo|hi; empty = the processor's defaults)
 #   QIDS_FILE (sbatch/lib/splits/qids_herbench_native582.txt; empty = PER_QTYPE rows)  PER_QTYPE (50)  QTYPES ("" = all)
-#   MMReD: SPLIT (seq_len_8_test)   video T: PROTOCOL (uniform) N (8)   NEG (both|hard|easy)  MAX_NEW (8)  EXTRA  STAGE_DATA (0)
+#   MMReD: SPLIT (seq_len_8_test)   video T: PROTOCOL (uniform) N (8)   MAX_NEW (8)  EXTRA  STAGE_DATA (0)
 #   OUT_BASE (default outputs/scaleup/<dataset>/<backbone>/s1u_unit; smokes go to outputs/_scratch/unit_smoke/<dataset>)
 # Units are read from /rg (units_native/ is not tarred); MMReD frames are staged as usual.
 # Submit (see sbatch/unit_submit.sh for the wave):
@@ -45,20 +46,14 @@ for REGIME in "${RARR[@]}"; do
 case "$REGIME" in
   T) OUT="$BASE/T/${TAG}"
      run_logged "$OUT" python -u experiments/evaluate.py --dataset "$DATASET" --backbone "$BACKBONE" --data-root "$DATA_ROOT" \
-         "${DATA_ARGS[@]}" "${QT_ARGS[@]}" "${ROW_ARGS[@]}" --frozen --arm plain --no-frames \
+         "${DATA_ARGS[@]}" "${QT_ARGS[@]}" "${ROW_ARGS[@]}" --arm plain --no-frames \
          --max-new-tokens "$MAX_NEW" ${EXTRA:-} --output "$OUT" ;;
   E) for u in "${UARR[@]}"; do
        OUT="$BASE/E_${u}_${RTAG}"
        if [ "$DATASET" = "mmred" ]; then EDATA=(--config "$CONFIG" --split "$SPLITNAME" --unit "$u"); else EDATA=(--unit "$u" --split test); fi
        run_logged "$OUT" python -u experiments/evaluate.py --dataset "$DATASET" --backbone "$BACKBONE" --data-root "$DATA_ROOT" \
-           "${EDATA[@]}" "${QT_ARGS[@]}" "${ROW_ARGS[@]}" --frozen --arm plain "${RES_ARGS[@]}" \
+           "${EDATA[@]}" "${QT_ARGS[@]}" "${ROW_ARGS[@]}" --arm plain "${RES_ARGS[@]}" \
            --max-new-tokens "$MAX_NEW" ${EXTRA:-} --output "$OUT"
-     done ;;
-  D) for u in "${UARR[@]}"; do
-       OUT="$BASE/D_${u}_${RTAG}"
-       run_logged "$OUT" python -u experiments/unit_judge.py --dataset "$DATASET" --backbone "$BACKBONE" --data-root "$DATA_ROOT" \
-           "${DATA_ARGS[@]}" "${QT_ARGS[@]}" "${ROW_ARGS[@]}" --frozen --unit "$u" --neg "${NEG:-both}" "${RES_ARGS[@]}" \
-           ${EXTRA:-} --output "$OUT"
      done ;;
   *) echo "unknown REGIME $REGIME"; exit 2;;
 esac

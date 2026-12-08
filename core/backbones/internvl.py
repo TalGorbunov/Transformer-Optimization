@@ -23,7 +23,6 @@ INTERNVL3_5_8B = BackboneSpec(
     rope="1d",
     image_attention="causal",
     layer_types=None,
-    lora_targets=("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"),
     probe_layers=(11, 15, 21, 26, 31),   # depth fractions 0.30 / 0.43 / 0.57 / 0.71 / 0.86 of 36 (Qwen's 12/20/24 of 28 + two)
     tokens_per_frame_512=256,
     processor_kwargs={},

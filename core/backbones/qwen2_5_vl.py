@@ -17,7 +17,6 @@ QWEN2_5_VL_7B = BackboneSpec(
     rope="mrope",                       # 3-D M-RoPE via get_rope_index; reset_positions sees (3, 1, L)
     image_attention="causal",
     layer_types=None,                   # every decoder layer is global causal
-    lora_targets=("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"),
     probe_layers=(12, 20, 24),          # legacy hidden-state numbering (D4: L20 is the gate layer)
     tokens_per_frame_512=324,           # 512 px -> smart_resize 504 -> (36/2)^2 merged patches
     processor_kwargs={},                # native resolution: the processor's own defaults, untouched

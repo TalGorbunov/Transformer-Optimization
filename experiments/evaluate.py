@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Evaluate the frozen model or a LoRA adapter on one split of one dataset: the dataset's
+"""Evaluate the frozen model on one split of one dataset: the dataset's
 official prompt and parser, native-resolution frames, exact match / MCQ accuracy per task.
 
 Dataset and backbone are registry names (core.data.DATASETS, core.backbones.BACKBONES);
 the defaults reproduce the pre-seam behaviour: official MMReD on Qwen2.5-VL-7B.
 
-Faithful protocol on MMReD (every run without --port-check): core.prompt.SYSTEM_PROMPT as the
+Faithful protocol on MMReD: core.prompt.SYSTEM_PROMPT as the
 system turn; the user turn = the frames and the bare question (layout paper = frames then
 question, question-first = their --prefix_question order = THE method's layout, replica = the
 S1-S11 layout); greedy decode; core.prompt.parse_answer / exact_match; per-qtype EM with
@@ -42,18 +42,18 @@ only): the readout for backbones that answer in prose (InternVL3.5 on VNBench, 2
 path the same forward gives both readouts (`raw` = the generated text, `pred` = the letter). Run dirs carry
 _twopass / _letters.
 
-Anchors (ONE-TIME port checks, experiments/_port_check.py; MMReD + Qwen only; never a reported row):
-  --port-check arm-a  --frozen  seq_len_8 test, all 24 qtypes  -> 0.533 (640/1200), grid_seq8_test
-                      --qtypes final_app steps_in_room where_spend --limit-per-qtype 34
-                                                                 -> 0.765 / 0.559 / 0.353 (127776)
-  --port-check p2     --adapter checkpoints/sft_fenced_hf_adapter --qids-file sbatch/lib/splits/qids_p2_seq8_test.txt
-                      (and seq16 / seq32)                        -> 45/50, 33/50, 15/50
-Refactor proof (docs/SCALEUP_2026-09-23.md §8): faithful seq_len_8 test on the defaults = 0.515.
+Anchors (run dirs under outputs/scaleup/ and outputs/diag/; the Four Walls page, docs/FOUR_WALLS_2026-10-20.md):
+  MMReD seq_len_8 test, --arm plain (the P column)                         -> 618/1200 = 0.515 (jobs 156676, 159293)
+  VNBench planted N=64, --arm gated --fast --two-pass (oracle, O)            -> 0.877; with --gate-npz gate_L20_fit{B,A}.npz
+                      on the held-out fold (G)                              -> 0.866; plain dense read (P) 0.717
+  MMReD seq_len_8 test, two-pass oracle / --gate-npz gate_L20_seq16train.npz -> 0.63 / 0.56 overall (231593 / 231609)
+The one-time port checks against the pre-rewrite numbers (arm-a 0.533, p2 45/33/15) run only from legacy/v2.
 
 Outputs (run dir): config.json, eval.csv (one row per sample), summary.csv, report.txt.
 Usage:
-  python experiments/evaluate.py --config seq_len_8 --split test --frozen --limit 20 --output outputs/_scratch/eval
-  python experiments/evaluate.py --dataset mmred --n-frames 8 --split test --frozen --arm fenced_qfirst ...
+  python experiments/evaluate.py --config seq_len_8 --split test --arm plain --limit 20 --output outputs/_scratch/eval
+  python experiments/evaluate.py --dataset vnbench --protocol planted --n-frames 64 --arm gated --fast --two-pass \
+      --gate-npz outputs/scaleup/vnbench/qwen2.5-vl-7b/s2_gate/fits/gate_L20_fitB.npz --output ...
 """
 from __future__ import annotations
 
@@ -84,12 +84,6 @@ from core.fence import FENCED_SDPA, FenceHooks, Span, build_block_mask, greedy_d
 from core.metrics import bootstrap_ci  # noqa: E402
 from core.model import get_layers  # noqa: E402
 from core.prompt import ARMS, LAYOUTS, build_messages  # noqa: E402
-from experiments.gate_capture import JUDGE_WORDS  # noqa: E402
-from experiments.unit_judge import JUDGE_TEXT  # noqa: E402
-from experiments._diag_common import cond_tag, set_logn, set_sharpen  # noqa: E402
-from experiments._port_check import (  # noqa: E402
-    PORT_CHECKS, first_integer, legacy_norm, legacy_p2_blocks, legacy_p2_messages, legacy_regex_ladder, set_max_pixels,
-)
 
 
 OPTION_LETTERS = "ABCDE"                     # core.data.mcq.OPTIONS: at most five lettered choices on every MCQ dataset
@@ -101,10 +95,6 @@ CAPTION_MODES = ("none", "timestamps")
 TIMESTAMP_CAPTION = "<{t:06.1f} seconds>"    # the Qwen3-VL video template's form, fixed width so every caption has one length
 FRAMES_OF_MODE = {"original": "original", "packed-far-question": "packed", "spread-adjacent-question": "original"}
 QUESTION_OF_MODE = {"original": "far", "packed-far-question": "far", "spread-adjacent-question": "adjacent"}
-
-
-def _stop_newline(text: str) -> bool:
-    return "\n" in text
 
 
 @dataclass(frozen=True)
@@ -422,30 +412,16 @@ class LinearGate:
     """A fitted linear gate (experiments/gate_fit.py --save-gate) as the batched path's keep callable: block t is kept
     iff ((x_t - mu) / sd) . w + b > 0 on its slot state at the gate layer (legacy numbering L = decoder module L - 1).
     The rule of the SPARSE S8/S9 rows (legacy/v1/scripts/sparse/train_sft_gated.py::infer_gate), pinned by
-    tests/test_gate_model.py. The path calls it once per chunk of blocks with the chunk's first block index; the
-    per-block scores of the current row are remembered so --two-pass-extend can rank the blocks."""
+    tests/test_gate_model.py. The path calls it once per chunk of blocks with the chunk's first block index."""
 
     def __init__(self, module: int, mu: torch.Tensor, sd: torch.Tensor, w: torch.Tensor, b: torch.Tensor) -> None:
         self.module = module
         self.mu, self.sd, self.w, self.b = mu, sd, w, b
-        self.last_scores: Dict[int, float] = {}
-
-    def reset(self) -> None:
-        self.last_scores = {}
 
     def __call__(self, states: Dict[int, torch.Tensor], first: int) -> List[bool]:
         x = states[self.module].float().cpu()
         scores = ((x - self.mu) / self.sd) @ self.w + self.b
-        for offset, value in enumerate(scores.tolist()):
-            self.last_scores[first + offset] = float(value)
         return (scores > 0).tolist()
-
-    def scores_of(self, n_blocks: int) -> List[float]:
-        """The current row's scores in block order; every block must have been scored."""
-        missing = [t for t in range(n_blocks) if t not in self.last_scores]
-        if missing:
-            raise ValueError(f"the gate scored no block at {missing[:5]}... of {n_blocks}")
-        return [self.last_scores[t] for t in range(n_blocks)]
 
 
 def load_gate(path: Path) -> Tuple[LinearGate, List[int]]:
@@ -454,66 +430,6 @@ def load_gate(path: Path) -> Tuple[LinearGate, List[int]]:
     mod = int(g["layer"]) - 1
     mu, sd, w, b = (torch.as_tensor(np.asarray(g[k]), dtype=torch.float32) for k in ("mu", "sd", "w", "b"))
     return LinearGate(mod, mu, sd, w, b), [mod]
-
-
-def judge_token_ids(tokenizer: Any, backbone: str) -> Tuple[List[int], List[int], List[int]]:
-    """(vocab ids in JUDGE_WORDS order, columns that spell yes, columns that spell no) for the per-block judge."""
-    vocab, yes_cols, no_cols = [], [], []
-    for column, word in enumerate(JUDGE_WORDS):
-        ids = tokenizer.encode(word, add_special_tokens=False)
-        if len(ids) != 1:
-            raise SystemExit(f"judge word {word!r} is not one token for {backbone}: {ids}")
-        vocab.append(ids[0])
-        (yes_cols if word.strip().lower() == "yes" else no_cols).append(column)
-    return vocab, yes_cols, no_cols
-
-
-def judge_log_odds(judge_logits: torch.Tensor, yes_cols: Sequence[int], no_cols: Sequence[int]) -> List[float]:
-    """Per block: log P(yes) - log P(no) over the first answer token (logsumexp over the spellings), the label-free
-    ranking signal of the UNIT baseline's regime D, now read inside the fenced scan."""
-    logits = judge_logits.float()
-    yes = torch.logsumexp(logits[:, list(yes_cols)], dim=1)
-    no = torch.logsumexp(logits[:, list(no_cols)], dim=1)
-    return (yes - no).tolist()
-
-
-EXTEND_MIN_EVENTS = 4       # rank-and-extend starts at the top-4 blocks: an ordering question needs its four needles
-EXTEND_PATIENCE = 2         # stop once the answer has survived this many extensions unchanged
-EXTEND_CAP = 16             # never read more than this many blocks (the read regime where the plain read still works)
-
-
-@dataclass(frozen=True)
-class ExtendResult:
-    keep: List[bool]                        # the blocks of the final read
-    raw: str
-    first_logits: Optional[torch.Tensor]
-    n_tokens: int
-    reads: int
-    answers: List[Optional[str]]            # the answer after each read, in order
-
-
-def rank_and_extend(reader: Reader, readout: Optional[LetterReadout], spec: Any, sample: Sample,
-                    scores: Sequence[float], geometry: ReadGeometry, min_events: int, patience: int,
-                    cap: int) -> ExtendResult:
-    """Sprint C1 (2026-10-14), the threshold-free read: blocks ranked by the gate's score, the packed read run on the
-    top-m blocks for m = min_events, min_events + 1, ..., stopping when the answer has not changed for `patience`
-    consecutive extensions or when m reaches cap (or N). The last read is the answer and its blocks are the kept set.
-    No threshold is used: how many blocks to read is decided by the reader's own answer stability."""
-    n_blocks = len(scores)
-    ranked = sorted(range(n_blocks), key=lambda t: (-scores[t], t))
-    answers: List[Optional[str]] = []
-    m = min(min_events, n_blocks)
-    unchanged = 0
-    while True:
-        chosen = set(ranked[:m])
-        keep = [t in chosen for t in range(n_blocks)]
-        raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(sample, keep), geometry)
-        pred, _ = answer_of(readout, spec, sample, raw, first_logits)
-        unchanged = unchanged + 1 if (answers and pred == answers[-1]) else 0
-        answers.append(pred)
-        if unchanged >= patience or m >= min(cap, n_blocks):
-            return ExtendResult(keep, raw, first_logits, n_tokens, len(answers), answers)
-        m += 1
 
 
 def main() -> int:
@@ -530,12 +446,9 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=0, help="rows after stratified_order (class-interleaved)")
     ap.add_argument("--limit-per-qtype", type=int, default=0, help="rows per qtype in JSON order (legacy semantics)")
     ap.add_argument("--per-qtype", type=int, default=0, help="rows per qtype after a per-qtype stratified_order (the S1-S3 row budget)")
-    grp = ap.add_mutually_exclusive_group(required=True)
-    grp.add_argument("--adapter", type=Path, default=None)
-    grp.add_argument("--frozen", action="store_true")
     ap.add_argument("--arm", choices=sorted(ARMS), default=None, help="(layout, fence, gate) triple; replaces the three flags")
-    ap.add_argument("--layout", choices=LAYOUTS, default=None, help="default: adapter's train_config.json, else paper")
-    ap.add_argument("--fence", action="store_true", help="default: adapter's train_config.json")
+    ap.add_argument("--layout", choices=LAYOUTS, default=None, help="default: paper (frames, then the question)")
+    ap.add_argument("--fence", action="store_true", help="every frame in its own block, per-block position reset")
     ap.add_argument("--gate", choices=["none", "oracle"], default=None)
     ap.add_argument("--gate-npz", type=Path, default=None, help="a fitted gate (gate_fit.py --save-gate: layer in legacy numbering, mu, sd, w, b) replaces the arm's oracle on the batched path (--fast): run dir column n_evid = blocks kept, gate_fp / gate_fn vs the labels")
     ap.add_argument("--two-pass", action="store_true",
@@ -552,18 +465,6 @@ def main() -> int:
     ap.add_argument("--merge-kept-runs", action="store_true",
                     help="two-pass: read one kept frame per NEEDLE_DUR window of video time (a dense grid samples a "
                          "1 s needle several times); eval.csv n_read = frames read, n_evid stays the gate's count")
-    ap.add_argument("--two-pass-extend", action="store_true",
-                    help="two-pass without a threshold (sprint C1): blocks ranked by the fitted gate's score, the packed "
-                         "read extended one block at a time from --extend-min until the answer is stable for "
-                         "--extend-patience reads or --extend-cap blocks; eval.csv extend_reads / extend_answers")
-    ap.add_argument("--extend-min", type=int, default=EXTEND_MIN_EVENTS, help="--two-pass-extend: blocks in the first read")
-    ap.add_argument("--extend-patience", type=int, default=EXTEND_PATIENCE, help="--two-pass-extend: unchanged answers that end the search")
-    ap.add_argument("--extend-cap", type=int, default=EXTEND_CAP, help="--two-pass-extend: most blocks ever read")
-    ap.add_argument("--extend-rank", choices=("gate", "judge"), default="gate",
-                    help="--two-pass-extend: rank the blocks by the fitted gate's score or by the model's own yes/no "
-                         "(log P(yes) - log P(no) of a per-block judge appended after the frame: no labels)")
-    ap.add_argument("--extend-judge", default=JUDGE_TEXT.format(what="frame"),
-                    help="--extend-rank judge: the judge instruction (default: the UNIT baseline's regime-D wording)")
     ap.add_argument("--kept-from", nargs="+", type=Path, default=None,
                     help="two-pass without a scan: re-read the kept sets of finished two-pass runs (their eval.csv `kept` "
                          "column, rows matched by qid) with THIS backbone; rows absent from the files are skipped")
@@ -581,12 +482,8 @@ def main() -> int:
     ap.add_argument("--unit", choices=sorted(UNIT_OFFSETS), default=None,
                     help="UNIT baseline, regime E: only the evidence units, read at this unit (video: names the split; MMReD: 'frame' on --config)")
     ap.add_argument("--no-frames", action="store_true", help="UNIT baseline, regime T: the question alone, no image")
-    ap.add_argument("--attn-sharpen", type=float, default=0.0, help="DIAG: tau on decoder modules >= --sharpen-from-layer (0 = off)")
-    ap.add_argument("--sharpen-from-layer", type=int, default=12)
-    ap.add_argument("--attn-logn-sref", type=int, default=0, help="DIAG: log-N logit scaling reference length in tokens (0 = off)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--model", default=None, help="HF id / path overriding the backbone spec's model_id")
-    ap.add_argument("--port-check", choices=sorted(PORT_CHECKS), default=None)
     ap.add_argument("--output", type=Path, required=True)
     args = ap.parse_args()
 
@@ -606,8 +503,8 @@ def main() -> int:
             raise SystemExit(f"unknown qtypes for {spec.name}: {unknown}; known: {list(spec.qtypes)}")
     if args.no_frames and (args.unit is not None or args.fast or args.fence or args.gate not in (None, "none")):
         raise SystemExit("--no-frames is the unfenced text-only regime; no --unit/--fast/--fence/--gate")
-    if args.unit is not None and (args.fast or args.fence or args.gate not in (None, "none") or args.port_check):
-        raise SystemExit("--unit is the unfenced evidence-only regime; no --fast/--fence/--gate/--port-check")
+    if args.unit is not None and (args.fast or args.fence or args.gate not in (None, "none")):
+        raise SystemExit("--unit is the unfenced evidence-only regime; no --fast/--fence/--gate")
     if args.res and args.max_pixels:
         raise SystemExit("give --res or --max-pixels, not both")
     if args.unit is not None and "evidence" in spec.protocols:
@@ -626,33 +523,15 @@ def main() -> int:
         raise SystemExit("one of --config (MMReD) or --n-frames [--protocol] is required")
 
     # ---- resolve the eval contract
-    adapter_cfg: Dict[str, Any] = {}
-    if args.adapter is not None:
-        p = args.adapter / "train_config.json"
-        if p.exists():
-            adapter_cfg = json.loads(p.read_text())
     if args.arm is not None:
         if args.layout is not None or args.fence or args.gate is not None:
             raise SystemExit("--arm replaces --layout/--fence/--gate; do not combine")
         arm = ARMS[args.arm]
         layout, fence, gate = arm.layout, arm.fence, arm.gate
     else:
-        layout = args.layout or adapter_cfg.get("layout") or "paper"
-        fence = bool(args.fence or adapter_cfg.get("fence", False))
+        layout = args.layout or "paper"
+        fence = bool(args.fence)
         gate = args.gate or "none"
-    if args.attn_logn_sref == 0 and adapter_cfg.get("attn_logn_sref"):
-        args.attn_logn_sref = int(adapter_cfg["attn_logn_sref"])      # the log-N training prior is part of the adapter contract
-    pc = PORT_CHECKS[args.port_check] if args.port_check else None
-    if pc is not None:
-        if spec.name != "mmred" or bspec.family != "qwen2.5-vl":
-            raise SystemExit("--port-check reproduces legacy MMReD/Qwen2.5-VL numbers only")
-        if gate != "none" or args.layout is not None or args.arm is not None:
-            raise SystemExit("--port-check fixes layout/gate; do not combine with --layout/--gate/--arm")
-        if pc.name == "p2" and args.adapter is None:
-            raise SystemExit("--port-check p2 needs --adapter checkpoints/sft_fenced_hf_adapter")
-        if pc.name == "arm-a" and args.adapter is not None:
-            raise SystemExit("--port-check arm-a is the frozen model")
-        layout, fence = pc.layout, pc.fence
     if gate == "oracle" and not fence:
         raise SystemExit("--gate oracle requires --fence (the gate hides blocks)")
     gate_fn, gate_layers = None, ()
@@ -660,8 +539,6 @@ def main() -> int:
         if not (fence and args.fast):
             raise SystemExit("--gate-npz needs a fenced arm on the batched path (--fast)")
         gate, (gate_fn, gate_layers) = "model", load_gate(args.gate_npz)
-    if adapter_cfg and args.layout is None and args.arm is None and pc is None and adapter_cfg.get("layout") != layout:
-        print(f"[warn] adapter trained with layout={adapter_cfg.get('layout')} fence={adapter_cfg.get('fence')}", flush=True)
     if args.kept_from is not None and (not args.two_pass or args.fast or fence):
         raise SystemExit("--kept-from is a scan-free two-pass read: --two-pass --arm plain, no --fast")
     if args.two_pass and args.kept_from is None and not (args.fast and gate != "none"):
@@ -671,30 +548,20 @@ def main() -> int:
         raise SystemExit("--two-pass-positions / --two-pass-mask / --two-pass-captions shape the two-pass read: add --two-pass")
     if args.merge_kept_runs and not args.two_pass:
         raise SystemExit("--merge-kept-runs is a two-pass read: add --two-pass")
-    if args.two_pass_extend and not (args.two_pass and args.gate_npz is not None):
-        raise SystemExit("--two-pass-extend ranks the blocks by the fitted gate's score: add --two-pass --gate-npz")
-    if args.two_pass_extend and args.merge_kept_runs:
-        raise SystemExit("--two-pass-extend ranks single blocks; it does not combine with --merge-kept-runs")
-    if args.readout == "letters" and pc is not None:
-        raise SystemExit("--readout letters is not a port check (the anchors are generated answers)")
-
-    cond = cond_tag(args.attn_sharpen, args.sharpen_from_layer, args.attn_logn_sref)
-    if args.fast and (not fence or pc is not None):
-        raise SystemExit("--fast is the batched FENCED path; it needs a fenced arm and no port check")
+    if args.fast and not fence:
+        raise SystemExit("--fast is the batched FENCED path; it needs a fenced arm")
     regime = "T" if args.no_frames else (f"E-{args.unit}" if args.unit else "")
     read = f"two-pass{geometry.tag or '/packed'}" if args.two_pass else "one-pass"
-    extend_tag = ("_extend" + ("-judge" if args.extend_rank == "judge" else "")) if args.two_pass_extend else ""
     kept_tag = "_kept-from" if args.kept_from is not None else ""
-    twopass_tag = ("_twopass" + geometry.tag + ("_merged" if args.merge_kept_runs else "") + extend_tag + kept_tag) if args.two_pass else ""
-    run_dir = args.output / (f"{time.strftime('%Y%m%d_%H%M%S')}_{'pc-' + pc.name if pc else 'faithful'}"
-                             f"{'' if cond == 'base' else '_' + cond}{'_fast' if args.fast else ''}"
+    twopass_tag = ("_twopass" + geometry.tag + ("_merged" if args.merge_kept_runs else "") + kept_tag) if args.two_pass else ""
+    run_dir = args.output / (f"{time.strftime('%Y%m%d_%H%M%S')}_faithful{'_fast' if args.fast else ''}"
                              f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
                              f"{'_' + regime if regime else ''}{'_res' + args.res if args.res else ''}"
                              f"{twopass_tag}{'_letters' if args.readout == 'letters' else ''}")
     run_dir.mkdir(parents=True, exist_ok=True)
     cfg = {**vars(args), "frame_set": getattr(spec, "frame_set", None), "dataset": spec.name, "backbone": bspec.name, "model_id": bspec.model_id, "split_name": split_name,
            "data_root": str(data_root), "layout": layout, "fence": fence, "gate": gate, "regime": regime or "full",
-           "read": read, "port_check": pc.name if pc else None, "cond": cond, "adapter_train_config": adapter_cfg}
+           "read": read}
 
     # ---- rows
     samples = spec.load(data_root, split_name, args.qtypes)
@@ -702,7 +569,7 @@ def main() -> int:
         want = [ln.strip() for ln in args.qids_file.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
         by = {s.qid: s for s in samples}
         missing = [q for q in want if q not in by]
-        strict = pc is not None or (args.unit is None and not split_name.startswith(("planted_", "isolated_")))
+        strict = args.unit is None and not split_name.startswith(("planted_", "isolated_"))
         if missing and strict:
             raise SystemExit(f"{len(missing)} qids not in {split_name}: {missing[:5]}")
         if missing:   # evidence protocol: rows without units; planted / isolated: rows the protocol cannot build at this N
@@ -741,45 +608,29 @@ def main() -> int:
     (run_dir / "config.json").write_text(json.dumps(cfg, indent=1, default=str))
     print(f"[rows] {len(samples)} from {spec.name}/{split_name} backbone={bspec.name} layout={layout} fence={fence} "
           f"gate={gate} regime={regime or 'full'} read={read} readout={args.readout} "
-          f"port_check={pc.name if pc else None} load={getattr(spec, 'last_load', {}) or 'n/a'}", flush=True)
+          f"load={getattr(spec, 'last_load', {}) or 'n/a'}", flush=True)
 
     # ---- model
     rt = bb.load_runtime(bspec)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
-    base_model = model                                    # positions (get_rope_index) come from the unwrapped model
-    layers = get_layers(model)                            # structural refs BEFORE the PEFT wrap
-    base_scaling = set_sharpen(layers, args.attn_sharpen, args.sharpen_from_layer)   # DIAG knobs (eval-only)
+    base_model = model                                    # positions (get_rope_index) come from the HF model
+    layers = get_layers(model)
     sid = bb.special_ids(bspec, tok)
     eos_id = int(tok.eos_token_id)
     readout = letter_readout(tok) if args.readout == "letters" else None
-    if pc is not None:
-        set_max_pixels(processor, pc.max_pixels)
     bb.set_max_pixels(bspec, processor, args.max_pixels)
     res_kwargs = bb.set_resolution(bspec, processor, args.res)
     if res_kwargs:
         cfg["res_kwargs"] = res_kwargs
         (run_dir / "config.json").write_text(json.dumps(cfg, indent=1, default=str))
         print(f"[model] resolution mode {args.res}: {res_kwargs}", flush=True)
-    if args.adapter is not None:
-        from peft import PeftModel
-
-        model = PeftModel.from_pretrained(model, str(args.adapter), is_trainable=False)
-        model.eval()
-        print(f"[model] adapter {args.adapter}", flush=True)
     needs_hooks = (fence and not args.fast) or (args.two_pass and not geometry.is_plain)
     hooks = FenceHooks(layers).install() if needs_hooks else None
-    max_new = pc.max_new if pc else args.max_new_tokens
-    stop_fn = _stop_newline if (pc and pc.name == "p2") else spec.stop_decoding
+    max_new = args.max_new_tokens
+    stop_fn = spec.stop_decoding
     reader = Reader(model=model, base_model=base_model, tokenizer=tok, processor=processor, bspec=bspec, spec=spec,
                     sid=sid, hooks=hooks, readout=readout, max_new=max_new, eos_id=eos_id, stop_fn=stop_fn,
                     device=rt.device)
-    judge_ids: Optional[List[int]] = None            # --extend-rank judge: the per-block judge rides on the scan
-    judge_vocab: List[int] = []
-    judge_yes_cols: List[int] = []
-    judge_no_cols: List[int] = []
-    if args.two_pass_extend and args.extend_rank == "judge":
-        judge_ids = tok.encode(args.extend_judge, add_special_tokens=False)
-        judge_vocab, judge_yes_cols, judge_no_cols = judge_token_ids(tok, bspec.name)
 
     # ---- loop
     records: List[Dict[str, Any]] = []
@@ -826,13 +677,11 @@ def main() -> int:
                 keep = [t in s.evidence for t in range(n)]
             elif gate == "model":
                 keep = gate_fn
-                gate_fn.reset()                          # the scores it remembers belong to this row only
             try:
                 r = fenced_forward(bspec, model, base_model, processor, list(s.frame_paths), spec.question_text(s),
                                    layout=layout, system_prompt=spec.system_prompt, keep=keep,
                                    capture_layers=gate_layers, decode=not args.two_pass, max_new=max_new,
-                                   stop_fn=stop_fn, chunk_tokens=args.chunk_tokens, max_read_tokens=args.max_seq_tokens,
-                                   judge_ids=judge_ids, judge_vocab=judge_vocab)
+                                   stop_fn=stop_fn, chunk_tokens=args.chunk_tokens, max_read_tokens=args.max_seq_tokens)
             except ValueError as exc:
                 if "read too long" in str(exc):
                     n_too_long += 1
@@ -842,22 +691,11 @@ def main() -> int:
                 continue
             raw, first_logits, n_tokens = r.text, r.first_logits, r.tokens_read
             read_keep = r.keep
-            extended: Optional[ExtendResult] = None
             if args.two_pass:                            # the scan only decided; the kept frames are read unfenced
                 if args.merge_kept_runs:
                     read_keep = merge_kept_runs(r.keep, s.meta["times"])
                 try:
-                    if args.two_pass_extend:
-                        if args.extend_rank == "judge":
-                            block_scores = judge_log_odds(r.judge_logits, judge_yes_cols, judge_no_cols)
-                        else:
-                            block_scores = gate_fn.scores_of(n)
-                        extended = rank_and_extend(reader, readout, spec, s, block_scores, geometry,
-                                                   args.extend_min, args.extend_patience, args.extend_cap)
-                        read_keep, raw, first_logits, n_tokens = (extended.keep, extended.raw, extended.first_logits,
-                                                                  extended.n_tokens)
-                    else:
-                        raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
+                    raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
                 except ValueError as exc:                # original positions: frame blocks the index map refuses
                     n_layout_skip += 1
                     print(f"  [skip] {s.qid}: {exc}", flush=True)
@@ -878,9 +716,6 @@ def main() -> int:
                             "gate_fn": "" if not (gate == "model" and s.evidence is not None) else sum((not k) and t in s.evidence for t, k in enumerate(r.keep)),
                             "read_fp": "" if not (gate == "model" and s.evidence is not None) else sum(k and t not in s.evidence for t, k in enumerate(read_keep)),
                             "read_fn": "" if not (gate == "model" and s.evidence is not None) else sum((not k) and t in s.evidence for t, k in enumerate(read_keep)),
-                            "extend_rank": "" if extended is None else args.extend_rank,
-                            "extend_reads": "" if extended is None else extended.reads,
-                            "extend_answers": "" if extended is None else " ".join("?" if a is None else str(a) for a in extended.answers),
                             "tokens": n_tokens, "tokens_per_frame": r.tokens_block,
                             "k": s.meta.get("k", ""), "unit_eff": s.meta.get("unit_eff", "")})
             if (i + 1) % 25 == 0:
@@ -889,11 +724,7 @@ def main() -> int:
             continue
         fr = spec.frames(s)
         n = len(fr)
-        if pc is not None and pc.name == "p2":
-            msgs = legacy_p2_messages(fr, s.question)
-        else:
-            qtext = (pc.question_prefix if pc else "") + spec.question_text(s)
-            msgs = build_messages(fr, qtext, layout=layout, system_prompt=spec.system_prompt)
+        msgs = build_messages(fr, spec.question_text(s), layout=layout, system_prompt=spec.system_prompt)
         enc = bb.encode(bspec, processor, msgs, rt.device)
         ids = enc["input_ids"]
         if fence and int(ids.shape[1]) > args.max_seq_tokens:
@@ -907,7 +738,6 @@ def main() -> int:
             keep = [t in s.evidence for t in range(n)]
         raw = ""
         first_logits = None
-        set_logn(layers, int(ids.shape[1]), args.attn_logn_sref, base_scaling)   # per prompt length
         with torch.inference_mode():
             if not fence:
                 try:
@@ -922,21 +752,14 @@ def main() -> int:
                     print(f"  [skip] {s.qid}: CUDA OOM at {int(ids.shape[1])} tokens ({n} frames)", flush=True)
                     continue
             else:
-                if pc is not None and pc.name == "p2":
-                    parsed = legacy_p2_blocks(ids[0].tolist(), tok, n, sid.vision_start)
-                    if parsed is None:
-                        n_layout_skip += 1
-                        continue
-                    blocks, fin = parsed
-                else:
-                    try:
-                        blocks, fin = bb.blocks(bspec, ids[0].cpu(), sid, layout)
-                    except ValueError:
-                        n_layout_skip += 1
-                        continue
-                    if len(blocks) != n:
-                        n_layout_skip += 1
-                        continue
+                try:
+                    blocks, fin = bb.blocks(bspec, ids[0].cpu(), sid, layout)
+                except ValueError:
+                    n_layout_skip += 1
+                    continue
+                if len(blocks) != n:
+                    n_layout_skip += 1
+                    continue
                 setup = lambda cur: bb.fenced_setup(bspec, base_model, cur, blocks, fin, keep)  # noqa: E731
                 if readout is not None:
                     first_logits = first_logits_fenced(model, hooks, enc, setup, bspec.passthrough_keys)
@@ -944,18 +767,9 @@ def main() -> int:
                     raw = greedy_decode(model, hooks, enc, setup, tokenizer=tok, max_new=max_new, eos_id=eos_id,
                                         stop_fn=stop_fn, passthrough_keys=bspec.passthrough_keys)
         # ---- parse + score
-        margin = ""
-        if pc is None:
-            pred, margin = answer_of(readout, spec, s, raw, first_logits)
-            ok = pred is not None
-            correct = spec.match(pred, s)
-        elif pc.parser == "legacy-ladder":
-            pred, ok = legacy_regex_ladder(raw)
-            correct = pred is not None and legacy_norm(pred) == legacy_norm(s.answer)
-        else:
-            pred = first_integer(raw)
-            ok = pred is not None
-            correct = pred is not None and int(pred) == int(s.answer)
+        pred, margin = answer_of(readout, spec, s, raw, first_logits)
+        ok = pred is not None
+        correct = spec.match(pred, s)
         n_parse_fail += not ok
         used.append(s)
         preds.append(pred)
@@ -971,20 +785,18 @@ def main() -> int:
     if hooks is not None:
         hooks.remove()
 
-    # ---- summaries (from the recorded flags: the dataset's own rule, port checks included)
+    # ---- summaries (from the recorded flags: the dataset's own rule)
     lines = []
     toks = [r["tokens"] for r in records if r.get("tokens") != ""]
-    head = f"{'PORT CHECK (deviation: ' + pc.name + ') ' if pc else 'FAITHFUL '}dataset={spec.name} split={split_name} " \
+    head = f"FAITHFUL dataset={spec.name} split={split_name} " \
            f"regime={regime or 'full'} res={args.res or 'default'} " \
            f"frames={getattr(spec, 'frame_set', 'native')} max_pixels={args.max_pixels or 'default'} path={'fast' if args.fast else 'dense'} " \
            f"tokens_mean={sum(toks) / max(1, len(toks)):.0f} " \
            f"backbone={bspec.name} layout={layout} fence={fence} gate={gate} read={read} readout={args.readout} " \
-           f"adapter={args.adapter or 'none'} n={len(records)} " \
+           f"n={len(records)} " \
            f"parse_fail={n_parse_fail} ({n_parse_fail / max(1, len(records)):.3f}) gold_mismatch={n_gold_mismatch} " \
            f"gate_skip={n_gate_skip} layout_skip={n_layout_skip} too_long={n_too_long} no_evidence={n_no_evidence}"
     lines.append(head)
-    if pc:
-        lines.append(f"  anchor: {pc.anchor}")
     summary = [("group", "n", "correct", "acc", "ci_lo", "ci_hi")]
     if records:
         flags = [bool(r["correct"]) for r in records]
@@ -1005,10 +817,9 @@ def main() -> int:
             fl = [bool(r["correct"]) for r in records if r["atype"] == at]
             lines.append(f"  atype {at}: {sum(fl)}/{len(fl)} = {sum(fl) / len(fl):.3f}")
             summary.append((f"atype_{at}", len(fl), sum(fl), f"{sum(fl) / len(fl):.4f}", "", ""))
-        if pc is None:
-            for k, (acc, nk) in spec.report_extras(used, preds).items():
-                lines.append(f"  {k}: n={nk} acc={acc:.3f}" if nk else f"  {k}: n=0")
-                summary.append((k, nk, "", f"{acc:.4f}" if nk else "", "", ""))
+        for k, (acc, nk) in spec.report_extras(used, preds).items():
+            lines.append(f"  {k}: n={nk} acc={acc:.3f}" if nk else f"  {k}: n=0")
+            summary.append((k, nk, "", f"{acc:.4f}" if nk else "", "", ""))
     report = "\n".join(lines)
     (run_dir / "report.txt").write_text(report + "\n")
     with open(run_dir / "eval.csv", "w", newline="") as f:

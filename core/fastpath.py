@@ -124,8 +124,6 @@ class FastResult:
     new_ids: List[int] = field(default_factory=list)
     first_logits: Optional[torch.Tensor] = None               # [V] logits of the first generated token
     slot_states: Dict[int, torch.Tensor] = field(default_factory=dict)    # module index -> [N, H]
-    pool_states: Dict[int, torch.Tensor] = field(default_factory=dict)    # module index -> [N, H], mean over the block's image tokens
-    judge_logits: Optional[torch.Tensor] = None               # [N, len(judge_vocab)]: per-block judge, first answer token
     keep: List[bool] = field(default_factory=list)
     tokens_prefix: int = 0
     tokens_block: int = 0
@@ -219,18 +217,12 @@ def fenced_forward(spec: BackboneSpec, model: Any, base_model: Any, processor: A
                    keep: Union[None, Sequence[bool], Callable[[Dict[int, torch.Tensor], int], Sequence[bool]]] = None,
                    capture_layers: Sequence[int] = (), decode: bool = True, max_new: int = 24,
                    stop_fn: Optional[Callable[[str], bool]] = None, chunk_tokens: int = 16000,
-                   max_read_tokens: int = 0, pool_layers: Sequence[int] = (),
-                   judge_ids: Optional[Sequence[int]] = None, judge_vocab: Sequence[int] = ()) -> FastResult:
+                   max_read_tokens: int = 0) -> FastResult:
     """One fenced sample through the batched path. `keep`: None = every block is read (fenced, no
     gate); a list = the gate's decision per frame (oracle labels, or a fitted gate's output); a
     callable(slot_states_of_chunk, first_index) -> flags = a gate that reads the slot states as the
     chunk is encoded. `capture_layers` are decoder MODULE indices (FenceHooks convention);
-    their slot states are returned [N, H]. `pool_layers` (same convention) return the mean of each
-    block's IMAGE-token states [N, H]. decode=False stops after the blocks (captures).
-    `judge_ids` (token ids of an instruction such as "Does this frame ...? Answer yes or no.")
-    runs a per-block judge: [prefix cache + block t] + instruction + the assistant opener, batched
-    over the blocks, and returns the first answer token's logits at `judge_vocab` [N, |vocab|] —
-    the block sees the question (prefix), the judge sees the block; nothing else is read.
+    their slot states are returned [N, H]. decode=False stops after the blocks (captures).
     `max_read_tokens` refuses (ValueError) a read whose prefix + kept blocks + tail would exceed it."""
     if spec.image_attention != "causal" or spec.layer_types is not None:
         raise NotImplementedError(f"{spec.name}: the batched path needs causal image attention and global layers")
@@ -246,36 +238,25 @@ def fenced_forward(spec: BackboneSpec, model: Any, base_model: Any, processor: A
         if P + k * T + res.tokens_tail > max_read_tokens:
             raise ValueError(f"read too long: prefix {P} + {k} kept blocks x {T} + tail {res.tokens_tail} > {max_read_tokens}")
     embed = unwrap(model).get_input_embeddings()
-    judge_E = judge_pos = None
-    if judge_ids is not None:
-        if not judge_vocab:
-            raise ValueError("judge_ids needs judge_vocab (the answer token ids to return)")
-        jt = torch.tensor(list(judge_ids), dtype=torch.long, device=device)
-        judge_E = torch.cat([embed(jt)[None].to(tpl.tail_embeds.dtype), tpl.tail_embeds], dim=1)       # [1, J + Tt, H]
-        judge_pos = tpl.pos_tail[..., :1] + torch.arange(int(judge_E.shape[1]), device=tpl.pos_tail.device)  # continues after block 0
-        jv = torch.tensor(list(judge_vocab), dtype=torch.long, device=device)
 
     out = lm(inputs_embeds=tpl.prefix_embeds, position_ids=tpl.pos_prefix.to(device), use_cache=True)
     prefix_kv = _legacy(out.past_key_values)
 
     layers = lm.layers
     grabbed: Dict[int, torch.Tensor] = {}
-    hook_layers = sorted(set(capture_layers) | set(pool_layers))
+    hook_layers = sorted(set(capture_layers))
     handles = [layers[L].register_forward_hook(
         (lambda L: lambda _m, _i, o: grabbed.__setitem__(L, (o[0] if isinstance(o, (tuple, list)) else o).detach()))(L))
         for L in hook_layers]
-    img_mask = (tpl.inner_ids == tpl.pad_id).to(device)
     need_kv = decode
     kept_kv: List[KV] = []
     slot_rows: Dict[int, List[torch.Tensor]] = {L: [] for L in capture_layers}
-    pool_rows: Dict[int, List[torch.Tensor]] = {L: [] for L in pool_layers}
-    judge_rows: List[torch.Tensor] = []
     flags: List[bool] = [False] * n
     chunk = max(1, int(chunk_tokens) // max(1, T))
     # With the gate's decision known in advance and nothing to capture, a hidden block's forward
     # changes nothing downstream: only the kept frames are encoded (cost O(k), not O(N)).
     known = keep is not None and not callable(keep)
-    capturing = bool(capture_layers or pool_layers) or judge_ids is not None
+    capturing = bool(capture_layers)
     want = [i for i in range(n) if keep[i]] if (known and not capturing) else list(range(n))
     try:
         for a in range(0, len(want), chunk):
@@ -288,8 +269,6 @@ def fenced_forward(spec: BackboneSpec, model: Any, base_model: Any, processor: A
             states = {L: grabbed[L][:, tpl.slot].float() for L in capture_layers}
             for L in capture_layers:
                 slot_rows[L].append(states[L].cpu())
-            for L in pool_layers:
-                pool_rows[L].append(grabbed[L][:, img_mask].float().mean(dim=1).cpu())
             if keep is None:
                 kf = [True] * B
             elif callable(keep):
@@ -303,19 +282,12 @@ def fenced_forward(spec: BackboneSpec, model: Any, base_model: Any, processor: A
                 for r, k in enumerate(kf):
                     if k:
                         kept_kv.append([(kk[r:r + 1, :, P:P + T].clone(), vv[r:r + 1, :, P:P + T].clone()) for kk, vv in kv])
-            if judge_E is not None:      # appends to the chunk's cache; the kept blocks were sliced out above
-                oj = lm(inputs_embeds=judge_E.expand(B, -1, -1), position_ids=_rep_pos(judge_pos.to(device), B),
-                        past_key_values=o.past_key_values, use_cache=True)
-                judge_rows.append(head(oj.last_hidden_state[:, -1])[:, jv].float().cpu())
-                del oj
             del o, E
     finally:
         for h in handles:
             h.remove()
     res.keep = flags
     res.slot_states = {L: torch.cat(v) for L, v in slot_rows.items()} if capture_layers else {}
-    res.pool_states = {L: torch.cat(v) for L, v in pool_rows.items()} if pool_layers else {}
-    res.judge_logits = torch.cat(judge_rows) if judge_rows else None
     res.tokens_read = P + T * sum(flags) + res.tokens_tail
     if not decode:
         return res

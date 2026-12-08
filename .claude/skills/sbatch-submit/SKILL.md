@@ -28,8 +28,8 @@ step is the only cheap moment to catch a wrong command line.
    and a QOS with a FREE slot whose walltime cap fits. **For a batch, count first**: never queue
    more jobs on one QOS than its FREE column (the caps are per user, running + pending); spread
    single-GPU jobs over `12h_4g` → `24h_1g` → `24h_4g` → `4d_1g` → `72h_8g` (all accept 1-GPU jobs),
-   or chain several cells inside one job (`sbatch/diag_d2.sbatch` / `diag_d3.sbatch` are the
-   pattern). Total single-GPU concurrency is about 19 jobs; a bigger batch waits no matter what.
+   or chain several cells inside one job (`sbatch/scaleup_cells.sbatch` loops `NLIST` and
+   `sbatch/smoke/smoke_week3.sbatch` chains steps). Total single-GPU concurrency is about 19 jobs; a bigger batch waits no matter what.
 3. **Dry-run the wrapper.** `SLURM_SUBMIT_DIR=$PWD DRY_RUN=1 bash sbatch/<wrapper>.sbatch` prints
    the assembled command without running it. Read the flags, paths, `--limit` and output dir.
 4. **Submit.**
@@ -107,15 +107,21 @@ and the MINERVA blob fetch need the network, so they run nice'd on the login nod
 Token budgets per 512 px frame differ by backbone (Qwen 324 on square frames, ~180 on 16:9; InternVL
 256; Gemma 256); the N=128 masked-forward rule (h200) applies per token count, not per N.
 
-UNIT baseline (2026-10-06, `docs/UNIT_BASELINE_2026-10-06.md`): `sbatch/unit_baseline.sbatch` runs the three
-unfenced regimes — `REGIME=T` (no frames), `REGIME=E` (`evaluate.py --unit <frame|clip3_d1|clip5_d1|clip5_d2|clip9_d2>`,
-evidence units only) and `REGIME=D` (`experiments/unit_judge.py`, per-unit yes/no vs hard + easy negatives) — with
-`UNITS="…"` chained in one job, `RES=lo|hi` (the backbone's own resolution modes), `QIDS_FILE` (HERBench:
-`sbatch/lib/splits/qids_herbench_native582.txt`) or `PER_QTYPE`; MMReD takes `SPLIT`. Wave script `sbatch/unit_submit.sh
-<herbench|mmred> <backbone> <T|E|D|all>`. Units are read from /rg (`units_native/`, not tarred; `STAGE_DATA=0`).
+UNIT baseline (2026-10-06, `docs/UNIT_BASELINE_2026-10-06.md`): `sbatch/unit_baseline.sbatch` runs the two
+unfenced regimes — `REGIME=T` (no frames) and `REGIME=E` (`evaluate.py --unit <frame|clip3_d1|clip5_d1|clip5_d2|clip9_d2>`,
+evidence units only) — with `UNITS="…"` chained in one job, `RES=lo|hi` (the backbone's own resolution modes),
+`QIDS_FILE` (HERBench: `sbatch/lib/splits/qids_herbench_native582.txt`) or `PER_QTYPE`; MMReD takes `SPLIT`. Wave script
+`sbatch/unit_submit.sh <herbench|minerva|vnbench|mmred> <backbone> <T|E|all>`. Units are read from /rg (`units_native/`,
+not tarred; `STAGE_DATA=0`). The regime-D judge (the closed own-yes/no gate) runs only from `legacy/v2/`.
 Data prep for the units: `sbatch/prepare_video.sbatch` with `STAGES="units verify_units"` and
 `EXTRA="--qids-file <file>"` (4h_0g; one decode pass per video; resumable). Every E / D cell is mask-free and
 single-GPU: a 45-frame clip9_d2 prompt at 1 MP is ~55 K tokens, still one forward on a 40 GB A100 in 4-bit.
+
+Two-pass cells (2026-10-11 onward): `sbatch/scaleup_cells.sbatch STAGE=s4` (`--arm gated --fast --two-pass`, oracle or
+`GATE_NPZ=<gate_fit --save-gate npz>` with `GATE_TAG` and `EXTRA="--qids-file <fold>"`; `POSITIONS` / `MASK` / `CAPTIONS` /
+`MERGE=1` are the read-geometry ablations) on the video datasets; the MMReD ladder goes through
+`sbatch/mmred_ladder_submit.sh oracle|gated` (evaluate.sbatch with `ARM=gated FAST=1 EXTRA="--two-pass ..."`). A reader swap
+re-reads stored kept sets with `EXTRA="--two-pass --kept-from <eval.csv>..."` and `ARM=plain`, no `FAST`.
 
 ## Rules and the incident behind each
 
@@ -182,7 +188,7 @@ A 17-job wave queued 4 jobs on `12h_4g` (cap 3) and 5 on `24h_1g` (cap 4), and t
 put five jobs behind the h200's one free GPU. The rules above encode the fix: read the FREE column
 before a batch, spread across QOS by remaining slots, chain cells inside one job when the batch is
 bigger than ~19, move stuck pending jobs with `scontrol update`, and send only masked N=128 forwards
-to the h200. `sbatch/diag_submit_tier0.sh` is an example of a wave script that records every job id
+to the h200. `sbatch/diag_submit_tier0.sh` (the D1 / D4 / grid waves) is an example of a wave script that records every job id
 in `outputs/<group>/jobs.tsv` so a monitor can follow them.
 
 ## Provenance

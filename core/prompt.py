@@ -56,14 +56,11 @@ ARMS: Dict[str, Arm] = {a.name: a for a in (
 )}
 
 
-def build_messages(frames: Sequence[Any], question: str, layout: str = "question-first",
-                   answer: Optional[str] = None, *, system_prompt: Optional[str] = SYSTEM_PROMPT,
-                   answer_text: Optional[str] = None) -> List[Dict[str, Any]]:
-    """Chat messages for the processor's apply_chat_template. With `answer` given (training),
-    an assistant turn `{ "answer": <answer> }` is appended — the paper's output format is the
-    training target too; `answer_text` instead appends an assistant turn with that exact text
-    (other datasets' targets). `system_prompt` defaults to MMReD's; None = no system turn (the
-    video benchmarks' official wrappers send none). Pinned by tests/test_prompt.py::test_layouts."""
+def build_messages(frames: Sequence[Any], question: str, layout: str = "question-first", *,
+                   system_prompt: Optional[str] = SYSTEM_PROMPT) -> List[Dict[str, Any]]:
+    """Chat messages for the processor's apply_chat_template. `system_prompt` defaults to MMReD's;
+    None = no system turn (the video benchmarks' official wrappers send none). Pinned by
+    tests/test_prompt.py::test_layouts."""
     if layout not in LAYOUTS:
         raise ValueError(f"layout must be one of {LAYOUTS}, got {layout!r}")
     q = {"type": "text", "text": question}
@@ -82,18 +79,12 @@ def build_messages(frames: Sequence[Any], question: str, layout: str = "question
     if system_prompt is not None:
         msgs.append({"role": "system", "content": [{"type": "text", "text": system_prompt}]})
     msgs.append({"role": "user", "content": content})
-    if answer is not None and answer_text is not None:
-        raise ValueError("give answer (MMReD target) or answer_text, not both")
-    if answer is not None:
-        msgs.append({"role": "assistant", "content": [{"type": "text", "text": answer_target(answer)}]})
-    elif answer_text is not None:
-        msgs.append({"role": "assistant", "content": [{"type": "text", "text": answer_text}]})
     return msgs
 
 
 def answer_target(answer: str) -> str:
-    """The exact assistant text the read is trained to emit: '{ "answer": "<answer>" }'.
-    The value is always quoted, as in the SYSTEM_PROMPT's own examples ("3", "Kitchen")."""
+    """The assistant text that carries a gold answer in the paper's output format: '{ "answer": "<answer>" }'
+    (the MMReD dataset spec's gold text; the value is always quoted, as in the SYSTEM_PROMPT's own examples)."""
     return '{ "answer": "' + str(answer) + '" }'
 
 

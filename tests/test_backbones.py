@@ -54,7 +54,7 @@ def test_registry_qwen_spec():
     assert spec.block_rule == "pair" and spec.rope == "mrope" and spec.image_attention == "causal"
     assert spec.delimiters == Delimiters("<|vision_start|>", "<|vision_end|>", "<|image_pad|>", "<|im_end|>")
     assert spec.tokens_per_frame_512 == 324 and spec.passthrough_keys == ("pixel_values", "image_grid_thw")
-    assert spec.probe_layers == (12, 20, 24) and "q_proj" in spec.lora_targets and "down_proj" in spec.lora_targets
+    assert spec.probe_layers == (12, 20, 24)
     try:
         get_backbone("nope")
         assert False
@@ -310,7 +310,6 @@ def test_fenced_setup_bidirectional_and_layer_types():
         assert torch.all(m[a:b, a:b] == 0)
     assert m[3, 9] != 0 and m[9, 3] != 0, "frames stay fenced"
     assert pos.shape == (1, len(ids)) and torch.equal(pos[0, 8:14], pos[0, 2:8])
-    assert bb.attention_dims(spec, M) == {"n_heads": 16, "n_kv": 8, "head_dim": 256, "mrope_section": None}
     iv = get_backbone("internvl3.5-8b")
     mask_iv, _ = bb.fenced_setup(iv, M, {"input_ids": ids.view(1, -1)}, blocks, fin, [True, False])
     assert torch.is_tensor(mask_iv) and mask_iv[4, 5] != 0, "causal backbone: one mask, no bidirectional square"

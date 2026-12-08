@@ -8,11 +8,11 @@
 #SBATCH --mem=48G
 #SBATCH --output=logs/%x-%j.out
 # experiments/probe_hahn.py: single-frame influence at the answer on official rows, one (N, cond) per job, several arms.
-# DIAG D1/D3/D6 (docs/DIAGNOSTICS_2026-09-22.md). Bands (outputs/diag/CAMPAIGN_BRIEF.md): plain/qfirst alpha in [0.5,1.0],
-#   fenced slot |alpha| <= 0.05, replay floor 0. No legacy cell ran on official rows.
+# DIAG D1 (docs/DIAGNOSTICS_2026-09-22.md; the Four Walls page §6): the ladder N = 8..128 = jobs 156697-156699, 156751, 156781/2;
+#   fits/alpha.json: plain 0.43-0.47, question-first 0.77, oracle-gated fence 0.02 at L20. The D3 tau / log-N cells and the
+#   adapter arms run only from legacy/v2.
 # Knobs (env; space-separated lists, never commas): SPLIT (seq_len_8_test) QTYPES ("steps_in_room") LIMIT (50) CONTROLS (12)
-#   MAX_GOLD GOLD_SET ARMS ("plain qfirst fenced") HS_LAYERS ("16 20 28") TAU (0) FROM_LAYER (12) LOGN (0) MAX_SEQ (60000)
-#   ADAPTER PORT_CHECK (p2) EXTRA OUTPUT
+#   MAX_GOLD GOLD_SET ARMS ("plain qfirst fenced") HS_LAYERS ("16 20 28") MAX_SEQ (60000) EXTRA OUTPUT
 # Submit:
 #   SLURM_SUBMIT_DIR=$PWD DRY_RUN=1 bash sbatch/probe_hahn.sbatch
 #   sbatch -p a100-public --qos=12h_4g --time=04:00:00 --export=ALL,SPLIT=seq_len_16_test,QTYPES=char_at_frame sbatch/probe_hahn.sbatch
@@ -25,15 +25,10 @@ read -r -a QT_ARR <<< "${QTYPES:-steps_in_room}"
 read -r -a ARMS_ARR <<< "${ARMS:-plain qfirst fenced}"
 read -r -a HS_ARR <<< "${HS_LAYERS:-16 20 28}"
 QT_TAG="${QT_ARR[0]}"; [ "${#QT_ARR[@]}" -gt 1 ] && QT_TAG="multi"
-COND=""
-[ -n "${TAU:-}" ] && [ "${TAU:-0}" != "0" ] && COND="${COND}_tau${TAU}"
-[ -n "${LOGN:-}" ] && [ "${LOGN:-0}" != "0" ] && COND="${COND}_logn${LOGN}"
 NTAG="N${CONFIG#seq_len_}"
-OUTPUT="${OUTPUT:-outputs/diag/hahn/${QT_TAG}/${NTAG}${COND}}"
+OUTPUT="${OUTPUT:-outputs/diag/hahn/${QT_TAG}/${NTAG}}"
 run_logged "$OUTPUT" python -u experiments/probe_hahn.py \
     --data-root "$DATA_ROOT" --config "$CONFIG" --split "$SPLITNAME" --qtypes "${QT_ARR[@]}" \
     --limit "${LIMIT:-50}" --controls "${CONTROLS:-12}" ${MAX_GOLD:+--max-gold "$MAX_GOLD"} ${GOLD_SET:+--gold-set $GOLD_SET} \
-    --arms "${ARMS_ARR[@]}" --hs-layers "${HS_ARR[@]}" \
-    --attn-sharpen "${TAU:-0}" --sharpen-from-layer "${FROM_LAYER:-12}" --attn-logn-sref "${LOGN:-0}" \
-    --max-seq-tokens "${MAX_SEQ:-60000}" ${ADAPTER:+--adapter "$ADAPTER"} ${PORT_CHECK:+--port-check "$PORT_CHECK"} \
+    --arms "${ARMS_ARR[@]}" --hs-layers "${HS_ARR[@]}" --max-seq-tokens "${MAX_SEQ:-60000}" \
     ${EXTRA:-} --output "$OUTPUT"

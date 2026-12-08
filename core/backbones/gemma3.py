@@ -31,7 +31,6 @@ GEMMA_3_12B = BackboneSpec(
     rope="1d",
     image_attention="bidirectional",
     layer_types="config",                # full / sliding per layer, window from the text config
-    lora_targets=("q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"),
     probe_layers=(14, 21, 27, 34, 41),   # depth fractions 0.30 / 0.43 / 0.57 / 0.71 / 0.86 of 48
     tokens_per_frame_512=256,
     processor_kwargs={},

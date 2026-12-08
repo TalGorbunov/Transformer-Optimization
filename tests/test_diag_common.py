@@ -12,7 +12,7 @@ import torch
 _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO))
 
-from core.constants import CHARS, ROOMS  # noqa: E402
+from core.constants import ROOMS  # noqa: E402
 from core.mmred import recompute_answer  # noqa: E402
 from experiments import _diag_common as dc  # noqa: E402
 
@@ -53,7 +53,6 @@ def test_rank_auc_and_margin():
     assert abs(m - 1.5) < 1e-9 and pred == 1
     assert dc.gold_index("steps_in_room", "12", [str(d) for d in range(10)]) is None
     assert dc.gold_index("char_at_frame", "Garden", list(ROOMS)) == 2
-    assert dc.cond_tag(0, 12, 0) == "base" and dc.cond_tag(2.0, 12, 0) == "tau2L12" and dc.cond_tag(0, 0, 3398) == "logn3398"
 
 
 def test_row_attention_matches_direct_softmax():
