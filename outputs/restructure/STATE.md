@@ -403,3 +403,29 @@ Proofs:
 - GPU A/B **345454** `r10_parity` (new `sbatch/parity_attention.sbatch` + `sbatch/lib/attention_diff.py`; a100,
   `12h_4g`, 03:00:00): `legacy/v3` vs `draft/r10`, VNBench planted N=64, plain, 20 rows per task (180 rows),
   one job, one GPU; `samples.csv` must be equal row for row and every per-head mass within 2e-3.
+
+### 2026-12-09 07:29 R10 CPU proof moved; R11 drafted (`outputs/restructure/draft/r11`)
+- `cpu-amd` is starved in daytime (lowest priority tier: 54 jobs pending, none running, the oldest five hours).
+  **345452** `r10_all` was cancelled before it started. The same suite now runs as the side task of GPU job
+  **345489** (`sbatch/mechanism/chain.sbatch` knob `SIDE`, tree = `draft/r10`, `-p a100-public` = the goldens'
+  CPU family; log `logs/s0_select-345489.side.out`). The GPU A/B **345454** has been running on n311 since 07:13.
+- **R11 draft** (BEHAVIOUR CHANGE, labelled; stacked on `draft/r10`):
+  - `core/data/base.py`: `FlipPair`; `DatasetSpec.answer_prefix / probe_qtypes / answer_labels / stratum /
+    flip_pair`. `core/prompt.py`: `ANSWER_PREFIX` (used by `answer_target`).
+  - `core/data/mmred_flips.py` (new): `build_count_pair` and `build_needle_pair` moved unchanged from
+    `experiments/_diag_common.py`, the new `build_generic_pair` (every other qtype: the first single-character
+    move, in a seeded order, whose recomputed gold is another answer of the vocabulary; control = a move that
+    keeps it, in the same frame when one exists), the answer vocabularies, the member rendering.
+  - `core/data/videoqa.py`: `flip_pair` on planted rows is an ablation (one evidence frame gives way to the
+    unused filler nearest in time; control = a filler replaced the same way); `answer_labels` = option letters.
+  - `experiments/probe_hahn.py`: over Samples and the backbone seam (`--dataset --backbone`, the dataset's
+    pair, `bb.encode / blocks / slots`), `main` split into functions; `--gold-set / --max-gold` act on the
+    dataset's stratum. `experiments/probe_attention.py`: one item builder (`_diag_common.probe_item`),
+    `_common.rows_per_stratum`, no dataset named. Skip counters `no_evidence_rule` / `no_evidence_label` are
+    one counter `no_evidence` (no stored golden shows either).
+  - Tests: `tests/test_flip_pairs.py` (new), `tests/test_diag_common.py` (pair builders at their new home, the
+    generic pair on the fixture rows), two new golden scenarios (`hahn_generic`, `hahn_video_ablate`).
+  - First check run = side task of GPU job **345491** (tree = `draft/r11`, `-p a100-public`). Expected in check
+    mode: the three legacy flip scenarios differ in `config.json` only (new flags), the two new scenarios have no
+    golden yet; `pairs.csv`, `logits.csv`, `controls.csv`, `report.txt` of the legacy scenarios and all six
+    photograph scenarios must be byte-equal. Then a regeneration run, then a second check run.

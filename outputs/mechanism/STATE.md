@@ -135,3 +135,38 @@ and report) or `inconclusive` (with the reason).
     `outputs/mechanism/b3/mmred/seq_len_<N>/`
   - **Job 345476** `b3_mmred_128` (`cells/b3_mmred_128.txt`; `24h_1g`, 07:00:00) -> `outputs/mechanism/b3/mmred/seq_len_128/`
   Band: the 32B also falls with N. Changes the claim if: the 32B is flat in N.
+
+### 2026-12-09 07:29 S0 readers — GREEN (job 345419, n308, A100, 00:25:36); C2 and the T / E rows submitted; selector smoke queued
+- `cells/s0_readers.txt`: 17/17 commands. Per command after the first (644 s with imports and the model load):
+  12–100 s. **Model reuse is clean**: the first command (fresh load) and its repeat as the last one give the same
+  `eval.csv` byte for byte (9 rows), and so do the two in-scan gated runs (18 rows); no command left a hook.
+- Seconds per row read off the command times (7B, A100): VNBench N=64 plain about 5, in-scan gated two-pass about
+  5, `gate_capture --fast` about 4, a `--kept-from` read about 1 in every position mode; MMReD seq 8 plain about
+  1, seq 64 capture about 8, `--kept-from` packed about 2 and far-question about 5 (the geometry read decodes
+  without a key cache). The cell budgets below use these.
+- **The CPU partition is starved** (`cpu-amd`: lowest priority tier; at 07:27 54 jobs pending, none running, the
+  oldest since 02:29; CPU-only jobs are refused on every other partition). The CPU jobs 345439 and 345441–345444
+  were cancelled before they started. CPU work now rides along GPU jobs that run anyway (`chain.sbatch` knob
+  `SIDE`: a background command on the job's spare cores, `CUDA_VISIBLE_DEVICES` emptied, log
+  `logs/<job>-<id>.side.out`): no GPU is requested for CPU work.
+- Code committed as `877a438` (selectors, gate folds, C1 / C2 cell files); every job below runs it.
+- **Job 345489** `s0_select` (`cells/s0_select.txt`, `-p a100-public --qos=2h_2g --time=02:00:00 --mem=64G`):
+  `tests/test_select_frames.py`; the stored gate applied to the smoke's N=64 capture and read with `--kept-from`
+  (must equal the smoke's in-scan run: same `kept`, same `raw`); SigLIP top-k on VNBench N=8 and MMReD seq 8 and
+  one read each. Run dirs `outputs/_scratch/mechanism_s0/select/`. Side task: the restructure's R10 CPU suite.
+  **C1's P / O / capture / G chains are submitted when this is green.**
+- **C2** (oracle kept sets of the stored oracle runs, three position layouts each; the packed + adjacent corner
+  is C1's O), about 8 GPU-h:
+  - **Job 345491** `c2_vnbench_N64` (`cells/c2_vnbench.txt`, N=64; `-p a100-public --qos=24h_1g --time=03:30:00`;
+    side task: the restructure's R11 draft suite, first check run) -> `outputs/mechanism/c2/vnbench_N64/<mode>/`
+  - **Job 345492** `c2_vnbench_N128` (N=128; `-p a100-public,l40s-public,l40s-shared --qos=24h_1g
+    --time=03:30:00`) -> `outputs/mechanism/c2/vnbench_N128/<mode>/`
+  - **Job 345493** `c2_mmred_seq64` (`cells/c2_mmred.txt`, N=64; `--qos=24h_4g --time=08:00:00 --mem=80G`; side
+    task: the three MMReD gates of C1 -> `outputs/mechanism/c1/gates/mmred/seed{0,1,2}/fold0.npz`) ->
+    `outputs/mechanism/c2/mmred_seq64/<mode>/`
+  Band: the far question alone does not reproduce the plain loss. Changes the claim if it does.
+- **C1, T and E rows**: **Job 345490** `c1_te` (`cells/c1_te.txt`; `--qos=24h_1g --time=03:00:00 --mem=64G`; side
+  task: the 15 VNBench fold gates of C1 -> `outputs/mechanism/c1/gates/vnbench/seed{0,1,2}/`) ->
+  `outputs/mechanism/c1/{vnbench,mmred_seq8,mmred_seq64}/{T,E}/`.
+- Preflight at submit: 2h_2g 3 free, 24h_1g 3 free (one B3 job on it), 24h_4g 3 free; 12h_4g full (R10's A/B and
+  two B3 jobs). All five pend on Resources / Priority (GPUs busy again).
