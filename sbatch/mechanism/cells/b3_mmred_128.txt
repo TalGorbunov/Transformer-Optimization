@@ -1,0 +1,7 @@
+# MECHANISM B3, MMReD seq_len_128 test, Qwen2.5-VL-32B, plain arm, 20 rows per type (480 rows): the 41.9 K-token
+# prompt. S0 (job 345420): it fits an A100 40 GB in 4-bit, about 33 s per row.
+# Submit: sbatch/mechanism/chain.sbatch with --mem=64G.
+C=$OUT_BASE/b3/mmred
+MM=--dataset mmred --backbone qwen2.5-vl-32b --data-root $MMRED_ROOT --split test --arm plain --per-qtype 20
+
+experiments/evaluate.py $MM --config seq_len_128 --output $C/seq_len_128

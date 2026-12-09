@@ -1,0 +1,16 @@
+# MECHANISM S0 for cell B3 (Qwen2.5-VL-32B, plain arm): does the 32B load and read through the root evaluate.py, how
+# many seconds per row, and which N fit the card (the brief: a 32B prompt of 41.8 K tokens may not fit 40-48 GB;
+# such a cell is reported `too_long`, not chased). Short cells first; the long prompts are the memory probes.
+# Submit: sbatch/mechanism/chain.sbatch with OUT_BASE=outputs/_scratch/mechanism_s0 and --mem=64G.
+S=$OUT_BASE/b3
+VN=--dataset vnbench --backbone qwen2.5-vl-32b --data-root $VNBENCH_ROOT --split test --frame-set native \
+   --max-pixels 151200 --protocol planted --max-new-tokens 8 --arm plain
+MM=--dataset mmred --backbone qwen2.5-vl-32b --data-root $MMRED_ROOT --split test --arm plain
+
+experiments/evaluate.py $VN --n-frames 8 --per-qtype 1 --output $S/vnbench_N8
+experiments/evaluate.py $MM --config seq_len_8 --limit 12 --output $S/mmred_seq8
+experiments/evaluate.py $VN --n-frames 64 --limit 4 --output $S/vnbench_N64
+experiments/evaluate.py $VN --n-frames 128 --limit 3 --output $S/vnbench_N128
+experiments/evaluate.py $MM --config seq_len_32 --limit 3 --output $S/mmred_seq32
+experiments/evaluate.py $MM --config seq_len_64 --limit 3 --output $S/mmred_seq64
+experiments/evaluate.py $MM --config seq_len_128 --limit 2 --output $S/mmred_seq128

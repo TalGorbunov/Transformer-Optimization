@@ -9,13 +9,17 @@ The commands file holds one command per line, `experiments/<script>.py <flags>`,
 a line ending in a backslash continues on the next. $NAME / ${NAME} are replaced from the environment (the wrapper
 exports the staged data roots and OUT_BASE) and from the file's own `NAME=value` lines (upper-case names; the value
 may use earlier names); a name that is not set stops the chain before anything runs. Blank lines and lines
-starting with # are skipped.
+starting with # are skipped. An argument with * ? or [ in it is a file pattern, expanded (sorted) when its command
+is about to run, so a command can name the run dir an earlier command of the chain made
+(`--kept-from $OUT_BASE/select/*/kept.csv`); a pattern that matches nothing fails its command.
 
 A command runs as `python <script> <flags>` would: sys.argv is the command, the script is executed as __main__, and
 what it prints is also appended to <its --output value>/runner-<job id>.log (the run_logged convention of
 sbatch/lib/common.sh, whose two "[run_logged]" lines are printed too so that verify_submit.sh reads this log).
-A failed command does not stop the ones after it; the exit status is 1 when any failed. DRY_RUN=1 prints the
-commands and runs nothing.
+A failed command does not stop the ones after it; the exit status is 1 when any failed. A command that ran to its
+end leaves <its --output value>/.chain_done, and a later chain over the same file skips it: resubmitting a cell
+whose job hit its wall runs what is left (delete the marker to run a command again). DRY_RUN=1 prints the commands
+and runs nothing.
 
 --reuse-model: a backbone is loaded once and handed to every later command that asks for the same spec with the
 same load arguments. Each command gets a fresh copy of the processor as it was loaded (a command may set the
@@ -31,6 +35,7 @@ import argparse
 import contextlib
 import copy
 import gc
+import glob
 import io
 import os
 import re
@@ -45,6 +50,8 @@ from typing import Any, Callable, Iterator, List, Optional, Sequence, TextIO, Tu
 
 UNEXPANDED = re.compile(r"\$\{?[A-Za-z_][A-Za-z0-9_]*\}?")     # a $NAME that os.path.expandvars left in place
 ASSIGNMENT = re.compile(r"([A-Z_][A-Z0-9_]*)=(.*)$")            # a `NAME=value` line of a commands file
+PATTERN_CHARACTERS = "*?["                                      # an argument holding one is a file pattern
+DONE_MARKER = ".chain_done"                                     # left in a finished command's --output directory
 
 
 class Tee(io.TextIOBase):
@@ -144,6 +151,20 @@ def read_commands(path: Path) -> List[List[str]]:
     return commands
 
 
+def expand_patterns(command: Sequence[str]) -> List[str]:
+    """The command with every file pattern replaced by its sorted matches; raises when a pattern matches nothing."""
+    expanded: List[str] = []
+    for argument in command:
+        if not any(character in argument for character in PATTERN_CHARACTERS):
+            expanded.append(argument)
+            continue
+        matches = sorted(glob.glob(argument))
+        if not matches:
+            raise FileNotFoundError(f"no file matches {argument}")
+        expanded += matches
+    return expanded
+
+
 def output_root(command: Sequence[str]) -> Optional[Path]:
     """The command's --output value: where its log goes, as run_logged would put it."""
     if "--output" in command[:-1]:
@@ -167,8 +188,10 @@ def logged_to(root: Optional[Path]) -> Iterator[None]:
 def run_command(command: Sequence[str]) -> bool:
     """True when the script ran to its end (SystemExit 0 / None counts)."""
     saved_argv, saved_path, saved_cwd = list(sys.argv), list(sys.path), os.getcwd()
-    sys.argv = list(command)
     try:
+        sys.argv = expand_patterns(command)
+        if sys.argv != list(command):
+            print(f"[run_chain] patterns expanded: {shlex.join(sys.argv)}", flush=True)
         runpy.run_path(command[0], run_name="__main__")
         return True
     except SystemExit as exit_request:
@@ -208,6 +231,9 @@ def main() -> int:
         if dry_run:
             print("[DRY_RUN] not executing")
             continue
+        if root is not None and (root / DONE_MARKER).is_file():
+            print(f"[run_chain] skipped: {root / DONE_MARKER} says this command finished", flush=True)
+            continue
         started = time.time()
         with logged_to(root):
             passed = run_command(command)
@@ -216,6 +242,8 @@ def main() -> int:
               f"in {time.time() - started:.0f}s", flush=True)
         if not passed:
             failed.append(number)
+        elif root is not None:
+            (root / DONE_MARKER).write_text(shlex.join(command) + "\n")
     print(f"CHAIN PASSED {len(commands) - len(failed)}/{len(commands)}  "
           f"FAILED: {' '.join(str(number) for number in failed) or 'none'}")
     return 1 if failed else 0
