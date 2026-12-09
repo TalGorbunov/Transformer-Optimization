@@ -16,16 +16,16 @@ and report) or `inconclusive` (with the reason).
 
 | cell | status | jobs | run dirs | verdict |
 |---|---|---|---|---|
-| S0 | pending | | | |
-| M1 | blocked on R10 + R11 | | | |
-| M2 | blocked on R10 + R11 | | | |
-| M3 | blocked on R10 + R11 | | | |
-| M4 | blocked on R10 + R11 | | | |
-| B1 | training (3 seeds) | 344030 smoke; 344086-88 train; 344089 eval smoke | `outputs/mechanism/b1_lora/` | |
-| B2 | blocked on R8 | | | |
-| B3 | blocked on R8 | | | |
-| C1 | blocked on R8 | | | |
-| C2 | blocked on R8 | | | |
+| S0 | readers, 32B, selectors, constrained readout: green; M instruments: next | 345419, 345420, 345489, 345897 | `outputs/_scratch/mechanism_s0/` | green so far |
+| M1 | unblocked 2026-12-09 (R10 `1c1113d`, R11 `fe7a6bf`); smoke next | | | |
+| M2 | unblocked; smoke next | | | |
+| M3 | unblocked; smoke next | | | |
+| M4 | unblocked; smoke next | | | |
+| B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
+| B2 | VNBench done; MMReD running | 345543; 345783 | `outputs/mechanism/b2/` | VNBench: in band (SigLIP top-k 0.69-0.73 at N=64 vs G 0.868) |
+| B3 | VNBench done; MMReD free-generation rows = answer-format artefact; constrained rerun running | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | VNBench: in band, weakly (0.864 -> 0.758 over N = 8 -> 128; paired N8 - N128 +0.057 [0.019, 0.095]); MMReD: pending the rerun |
+| C1 | VNBench N=64 and MMReD seq8 done; N=128 and seq64 running | 345490 (T/E); 345539-42 | `outputs/mechanism/c1/` | both finished cells in band: G - P +0.151 [0.130, 0.173] and +0.045 [0.016, 0.072] |
+| C2 | VNBench done; MMReD seq64 running | 345491-93 | `outputs/mechanism/c2/` | VNBench: in band (far - P +0.151 of O - P +0.161 at N=64) |
 
 ## Log
 
@@ -290,3 +290,44 @@ and report) or `inconclusive` (with the reason).
 - Full rerun after the smoke and the commit: `cells/b3c_mmred_short.txt` + `b3c_mmred_128.txt` (32B, the same 480
   rows per N) and `b3c_mmred_7b.txt` (the 7B on the same rows, the like-for-like control) ->
   `outputs/mechanism/b3/mmred_constrained/<backbone>/seq_len_<N>/`.
+- 11:51 **Smoke 345897 GREEN** (COMPLETED 0:24:48, n306). Chain 2/2: the 32B (671 s with its load) and the 7B (42 s), 24
+  rows each, `parse_fail=0`; every raw is `{ "answer": "<allowed value>" }` for the row's type (rooms, people or
+  Nobody, digits). Accuracy on these 24 first-class rows (not a result): 32B 13/24, 7B 10/24. Side task: golden
+  regeneration then the suite, TESTS PASSED 23/23 (`test_constrained` included); golden diff against the working
+  tree = the two new scenario dirs only, so the default readout's 30 run-dir goldens did not move.
+  Run dirs `outputs/_scratch/mechanism_s0/b3c/<backbone>/`. Commit waits for R11 (345859, running).
+
+### 2026-12-09 11:56 R11 and the constrained readout committed; B3 rerun submitted; C1 (two cells), B3 VNBench landed
+- Code: R11 `fe7a6bf`, the constrained readout `b9be7f0` (labelled addition; proofs in its commit message). M1–M4
+  are unblocked.
+- **B3 rerun on MMReD, constrained readout** (dry-runs read; command lines verified by the waiter):
+  - **Job 346141** `b3c_mmred_short` (32B, seq 8 / 16 / 32 / 64; a100-public, 12h_4g, 06:30:00, --mem=64G)
+  - **Job 346142** `b3c_mmred_128` (32B, seq 128; 24h_1g, 07:00:00, --mem=64G)
+  - **Job 346143** `b3c_mmred_7b` (7B on the same 480 rows per N, seq 8..128; 12h_4g, 06:00:00, --mem=64G). Side
+    task: the whole CPU suite on the tree as committed (R11 + Part B + readout).
+  - Run dirs `outputs/mechanism/b3/mmred_constrained/<backbone>/seq_len_<N>/`.
+- **C1 VNBench N=64 (345539, CHAIN PASSED 11/11) and MMReD seq8 (345541, 11/11): both in band** (the interval of
+  G − P excludes 0). Table `outputs/mechanism/c1/DECOMPOSITION_partial.md` (cells file `c1/cells_done.tsv`):
+
+  | cell | T | E | P | O | G (4 gate fits: mean, min–max) | G − P (paired) | O − P | G − O |
+  |---|---|---|---|---|---|---|---|---|
+  | VNBench N=64 (1,344) | 0.250 | 0.880 | 0.717 | 0.879 | 0.868 (0.868–0.869) | +0.151 [+0.130, +0.173] | +0.161 [+0.140, +0.184] | −0.011 [−0.016, −0.005] |
+  | MMReD seq 8 (1,200) | 0.189 | 0.640 | 0.515 | 0.634 | 0.560 (0.552–0.564) | +0.045 [+0.016, +0.072] | +0.119 [+0.093, +0.145] | −0.074 [−0.092, −0.058] |
+
+  Stored anchors reproduced (VNBench P 0.717, O 0.877 -> 0.879, G 0.866 -> 0.868; MMReD P 0.515, O 0.63, G 0.56).
+  E and O agree row for row on MMReD (1,142 shared rows, difference exactly 0): the evidence-only read and the
+  oracle two-pass read are the same prompt. The gate fits barely move G (VNBench 0.868–0.869; MMReD 0.552–0.564).
+  So far of the other two cells: VNBench N=128 P 0.688, O 0.891; MMReD seq64 P 0.285, O 0.512.
+- **B3 VNBench (345474, CHAIN PASSED 5/5): in band, weakly.** 32B plain, 450 rows per N:
+  0.864 / 0.853 / 0.813 / 0.811 / 0.758 at N = 8 / 16 / 32 / 64 / 128. `outputs/mechanism/b3/SCALE_vnbench.md`:
+  paired on the rows two N share (the 50-per-task draw differs with N: 392 shared for 8 vs 64, 263 for 8 vs 128)
+  N8 − N64 +0.028 [−0.003, +0.061] (includes 0), N8 − N128 +0.057 [+0.019, +0.095] (excludes 0). The 32B falls
+  with N, by about half of what the 7B loses (full splits: 0.84 -> 0.69), and the fall is only resolved at N=128
+  with this row count. Not flat; but "scale does not fix it" should be worded as "scale halves it". A same-qid
+  7B column is still to be added to the table.
+- **C2 MMReD seq64 (345493), first mode**: packed-far-question 0.535 (642/1200) against O 0.512 and P 0.285:
+  the far question does not reproduce the plain loss here either. Two modes still running.
+- **B2 MMReD (345783), seq 8**: SigLIP top-k 0.507 (k = evidence) / 0.528 (k=4) / 0.515 (k=8 = all frames = plain)
+  against G 0.560: 3 to 5 points under G at seq 8. Longer N running; the cell's rule is "within ~2 points of G".
+- **B1 preview complete** (345502-04): seq 8 / 32 / 64 / 128 = seed 0 0.725 / 0.458 / 0.392 / 0.246; seed 1
+  0.696 / 0.308 / 0.171 / 0.175; seed 2 0.725 / 0.446 / 0.333 / 0.237 (240 rows each; epoch-1 adapters).
