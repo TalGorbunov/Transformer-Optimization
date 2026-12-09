@@ -22,10 +22,10 @@ and report) or `inconclusive` (with the reason).
 | M3 | N = 8..64 done; N = 128 pending on the H200 | 346249, 346250; 346253 | `outputs/mechanism/m3/` | **changes the claim**: counting alpha 0.78-1.08 against the needle's 0.46, gated not flat on counting (decay in the count); reported to Tal 2026-12-09 |
 | M4 | Qwen N = 8, 16, 32, 128 done; N = 64 to rerun; InternVL cancelled (tiling), to rerun at `--res lo` | 346251; 346252 cancelled | `outputs/mechanism/m4/` | Qwen: in band so far (plain alpha > 0 on 9 of 9 tasks, gated flat) |
 | B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
-| B2 | VNBench done; MMReD running | 345543; 345783 | `outputs/mechanism/b2/` | VNBench: in band (SigLIP top-k 0.69-0.73 at N=64 vs G 0.868) |
+| B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | VNBench N=64 and MMReD seq8 done; N=128 and seq64 running | 345490 (T/E); 345539-42 | `outputs/mechanism/c1/` | both finished cells in band: G - P +0.151 [0.130, 0.173] and +0.045 [0.016, 0.072] |
-| C2 | VNBench done; MMReD seq64 running | 345491-93 | `outputs/mechanism/c2/` | VNBench: in band (far - P +0.151 of O - P +0.161 at N=64) |
+| C2 | done | 345491-93, 346584 | `outputs/mechanism/c2/` | in band on all three: far - P +0.151 of O - P +0.161 (VNBench N=64); MMReD seq 64 far - P +0.250 of O - P +0.228 |
 
 ## Log
 
@@ -596,3 +596,29 @@ and report) or `inconclusive` (with the reason).
   with fold seed 2), log `logs/c1_mmred_seq64-347187.out`, run dir under `outputs/mechanism/c1/mmred_seq64/G_seed2/`.
 - 346341 `b2_mmred` will hit its 06:00:00 wall at about 19:06 inside the seq 128 reads (about 85 min each, three
   of them, started 16:31); the rest is resubmitted after the probe commit.
+
+### 2026-12-09 19:00 landed: B2 MMReD complete (in band), C2 MMReD seq 64 complete (in band); m3_N128 started on the H200
+- **B2 MMReD, 346341 `b2_mmred`: CHAIN PASSED 20/20 (5:45:31). In band.** (My 18:08 forecast of a timeout was wrong:
+  the k = 4 and k = 8 reads at seq 128 took 13 and 20 min, not 85.) SigLIP-base top-k selection read by the frozen
+  7B, 1,200 rows per seq_len; table `outputs/mechanism/b2/SELECTION_mmred.md` (cells `cells_mmred.tsv`):
+
+  | seq_len | k = evidence | k = 4 | k = 8 | plain P | gated G | G − best SigLIP (paired) |
+  |---|---|---|---|---|---|---|
+  | 8 | 0.507 | 0.528 | 0.515 | 0.515 | 0.560 (4 fits) | +0.031 [+0.002, +0.061] |
+  | 16 | 0.427 | 0.431 | 0.444 | | | |
+  | 32 | 0.336 | 0.361 | 0.359 | | | |
+  | 64 | 0.317 | 0.300 | 0.308 | 0.285 | 0.446 (3 fits so far) | +0.129 [+0.103, +0.154] |
+  | 128 | 0.239 | 0.267 | 0.252 | | | |
+
+  - At seq 64 SigLIP's selection is 13–15 points below the gate and at most 3 points above plain (only
+    k = evidence has an interval above 0: +0.032 [+0.004, +0.058]).
+  - At seq 8 every SigLIP row is below the gate with an interval that excludes 0 (+0.031 to +0.053), but the
+    closest (k = 4) is 3.1 points below with a lower bound of 0.2: against the rule "within ~2 points of G" this
+    is the nearest row of the cell. The gate's own gain over plain is 4.5 points there, so there is little room.
+  - Sanity: at seq 8, k = 8 keeps every frame and equals the plain read on every row (difference 0 exactly).
+- **C2 MMReD seq 64, 346584 `c2_mmred_seq64`: CHAIN PASSED 3/3 (3:40). In band.** Table
+  `outputs/mechanism/c2/POSITIONS_mmred_seq64.md` (1,200 rows, the oracle's kept sets): far question 0.535,
+  spread 0.521, original positions 0.522; packed oracle O 0.512, plain P 0.285. far − P +0.250 [+0.222, +0.278]
+  against O − P +0.228 [+0.200, +0.255]: moving the question far away does not reproduce any of the plain loss
+  (far − O +0.022 [+0.006, +0.040]); neither do the original positions (original − O +0.009 [−0.010, +0.028]).
+- 346253 `m3_N128` started on the H200 at 18:37 (one command, `experiments/probe_hahn.py`, 14:00:00).
