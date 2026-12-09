@@ -36,6 +36,7 @@ from typing import List, Sequence, Tuple
 TAIL_LINES = 40                       # lines of a file's output that are echoed (sbatch/tests.sbatch echoes 40)
 PASS_LINES = ("ALL OK", "ok")         # a test file's own last word: a line starting "ALL OK", or the line "ok"
 NOISE = ("NVML", "warnings.warn")     # lines sbatch/tests.sbatch filters out
+ORPHAN = "<orphan namespace package>" # the location of a namespace package whose parent module is missing: dropped
 
 
 def environment_roots() -> Tuple[str, ...]:
@@ -53,18 +54,24 @@ def module_locations(module: ModuleType) -> List[str]:
     origin = getattr(module, "__file__", None)
     if origin:
         return [os.path.abspath(origin)]
-    return [os.path.abspath(entry) for entry in getattr(module, "__path__", [])]
+    try:
+        return [os.path.abspath(entry) for entry in getattr(module, "__path__", [])]
+    except Exception:                 # a namespace package recomputes its path through a parent that is gone
+        return [ORPHAN]
 
 
 def drop_project_modules(roots: Sequence[str]) -> None:
     """Forget every module that did not come from the python environment (the repo's packages, its tests, legacy
     code, editable installs): the next file imports them afresh, as a new process would."""
+    doomed = []
     for name, module in list(sys.modules.items()):
         if name == "__main__":
             continue
         locations = module_locations(module)
         if locations and not all(location.startswith(tuple(roots)) for location in locations):
-            del sys.modules[name]
+            doomed.append(name)
+    for name in doomed:                # after the scan: a namespace package looks its parent up in sys.modules
+        del sys.modules[name]
 
 
 def run_file(tree: Path, stem: str, roots: Sequence[str]) -> Tuple[bool, List[str]]:
