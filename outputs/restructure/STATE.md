@@ -52,7 +52,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R7 | green | `2c5aba9` | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
 | R8 | green | `19c6e5a` | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
 | R9 | green | `852aa3b` | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
-| R10 | pending | | |
+| R10 | **STOPPED: GPU proof outside its tolerance** | not committed (`draft/r10`) | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 at L12 / 16 / 20 / 24, but two heads of the last layer (L27 h7, h9) differ by up to 2e-2 (139 of 25,200 values). The plan's stop rule ("per-head mass differs > 2e-3") fired: reported to Tal, nothing stacked |
 | R11 | pending | | |
 | R12 | pending | | |
 | R13 | pending | | |
@@ -429,3 +429,52 @@ Proofs:
     mode: the three legacy flip scenarios differ in `config.json` only (new flags), the two new scenarios have no
     golden yet; `pairs.csv`, `logits.csv`, `controls.csv`, `report.txt` of the legacy scenarios and all six
     photograph scenarios must be byte-equal. Then a regeneration run, then a second check run.
+- GPU A/B for R11 submitted ahead of the CPU run: **job 345499** `r11_parity` (new `sbatch/parity_hahn.sbatch` +
+  `sbatch/lib/hahn_diff.py`; `-p a100-public --qos=2h_2g --time=02:00:00`): `legacy/v3` vs `draft/r11`, MMReD
+  seq_len_8 test, the three legacy qtypes, 30 pairs each, four arms, 12 pairs with controls; the three csv files
+  must be equal byte for byte (fallback = the plan's rule: every median inside its replay floor).
+
+### 2026-12-09 08:17 R10 — STOPPED: the GPU A/B is outside its tolerance in two heads of the last layer. Sequence halted, reported to Tal
+**What passed.**
+- CPU suite on `draft/r10` (side task of GPU job 345489, n313, EPYC 7742): 20/20 files; `tests/test_attention.py`
+  (AttentionRows vs the frozen legacy recomputation to 1e-5, vs eager weights on tiny Qwen / InternVL / Gemma) and
+  all nine probe goldens byte-equal. No golden file changed: on the float32 test model the two ways of reading a
+  row agree to the printed digit.
+- GPU A/B **345454** (n311, A100, 01:02:33; run dir `outputs/restructure/parity_attention/20261209_071401_345454/`,
+  `PARITY.md`): `legacy/v3` vs `draft/r10`, VNBench planted N=64, plain, 180 rows. `samples.csv` IDENTICAL (the
+  forward is the same; margins and first-token predictions did not move).
+
+**What failed.** The plan's stop rule for R10 is "per-head mass differs > 2e-3". Per (row, layer, head), 25,200 values:
+
+| layer | max abs(A − B) evid | nonevid | other | values over 2e-3 |
+|---|---|---|---|---|
+| L12 | 3.0e-4 | 8.2e-4 | 8.2e-4 | 0 of 5,040 |
+| L16 | 3.9e-4 | 1.0e-3 | 1.0e-3 | 0 |
+| L20 (the share-law layer) | 1.9e-4 | 1.5e-3 | 1.6e-3 | 0 |
+| L24 | 7.3e-4 | 7.9e-4 | 8.0e-4 | 0 |
+| L27 (last layer) | 5.7e-3 | 1.8e-2 | 2.0e-2 | **139** |
+
+Every one of the 139 is head 7 (85 rows) or head 9 (54 rows) of L27. There the new reading puts 1–2 points less
+mass on the filler frames and more on the rest of the prompt (worst row: nonevid 0.0915 -> 0.0731, other 0.9022 ->
+0.9221). The head-mean share per (row, layer), which is what `share_law_fit.py` fits, differs by at most 6.6e-4
+at any layer; the mean signed difference over all values is about 1e-6.
+
+**Why (located, not yet proven).** Both readings start from the same bf16 projections. Side A (QKCapture +
+row_attention) re-applies the M-RoPE rotation to float32 copies; side B (AttentionRows) takes the tensors the
+kernel itself receives, which the model rotated in bf16. A difference confined to two heads of the last layer
+with otherwise ~1e-4 agreement fits heads whose logits are large enough for the bf16 rounding of the rotated
+vectors to move the softmax; it does not look like a wrong index, mask or scaling (those would show at every
+layer and in the CPU tests). Which of the two is closer to the weights the model actually applies is not settled
+by this job: the model's own kernel also multiplies in bf16. A direct check exists (compare each reading's
+weights with the L27 attention output the model really produced, on these two heads) and has not been run.
+
+**What I did not do.** R10 is not committed. No tolerance was changed and no fix was stacked. R11 (`draft/r11`) is
+built on `draft/r10` and stays a draft; its GPU A/B (345499, flip probe, no attention rows involved) was already
+running and is left to finish as evidence. M1–M4 stay blocked.
+
+**For Tal to decide.**
+1. Accept R10 with the rule restated as "within 2e-3 at the layers the paper reads (L12–L24); L27 h7 / h9 documented
+   as precision-sensitive" (the share-law quantities agree to 7e-4), or
+2. first run the direct check on L27 h7 / h9 (one short GPU job) and keep whichever reading matches the model's
+   own attention output, or
+3. keep the legacy recomputation for Qwen and use AttentionRows only where there is no alternative (InternVL, Gemma).

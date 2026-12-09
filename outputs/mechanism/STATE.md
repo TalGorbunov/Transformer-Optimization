@@ -203,3 +203,14 @@ and report) or `inconclusive` (with the reason).
 - **B2**: **job 345543** `b2_vnbench` (`cells/b2_vnbench.txt`, 20 commands; `72h_8g`, 12:00:00) ->
   `outputs/mechanism/b2/vnbench/planted_N<N>/{select,kevidence,k4,k8}/`. `b2_mmred` waits for a free QOS slot.
 - Slots at submit: 24h_4g 2 free, 4d_1g 2 free, 72h_8g 1 free; 12h_4g and 24h_1g full.
+
+### 2026-12-09 08:17 HOLD — restructure step R10 failed its GPU proof; reported to Tal (see outputs/restructure/STATE.md)
+- R10's A/B is outside the plan's 2e-3 rule in two heads of the last layer (L27 h7, h9); L12–L24 and every
+  share-law quantity agree. Per the brief this stops the sequence and is reported instead of continuing.
+- **M1–M4 stay blocked** (they need R10 + R11). Their cell files exist as drafts (`cells/m1_*.txt`, untracked).
+- Nothing new is submitted until Tal answers. Jobs already running are independent of R10 (they use the committed
+  code of `877a438`: evaluate, gate_capture, select_frames) and are left to finish; their outcomes are logged here
+  as they land: B1 trainers 344086–88 and the epoch-1 preview 345502–04; B3 345474–76; C2 345491–93; C1 T / E
+  345490 and the chains 345539–42; B2 (VNBench) 345543.
+- Not yet submitted, waiting: `b2_mmred` (cell file ready), the B1 full evaluation (after training), any resubmit
+  of a chain that hits its wall.
