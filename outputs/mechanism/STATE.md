@@ -234,3 +234,37 @@ and report) or `inconclusive` (with the reason).
   (`outputs/mechanism/c1/gates/vnbench/seed{0,1,2}/`).
 - Still running at this time: B1 trainers 344086-88 and previews 345502-04; B3 345474-76; C2 MMReD 345493;
   C1 chains 345539-42; B2 VNBench 345543. Nothing new submitted (HOLD stands).
+
+### 2026-12-09 10:37 HOLD lifted for Part B submissions (Tal: "yes submit the held jobs"); R10 gets a direct check first
+- R10: Tal chose the direct check (`outputs/restructure/STATE.md`). M1–M4 stay blocked until it is read.
+- **B2 VNBench (345543) so far, 19 of 20 commands: in band** (SigLIP top-k clearly below G; stored G at N=64 0.866,
+  plain 0.717). Accuracy at k = evidence / 4 / 8: N=8 0.766 / 0.783 / 0.838; N=16 0.744 / 0.720 / 0.739;
+  N=32 0.731 / 0.700 / 0.730; N=64 0.720 / 0.690 / 0.726; N=128 0.720 / 0.705 / (running). The selector finds the
+  exact needle set on 0.82 (N=8) to 0.73 (N=128) of the rows at k = evidence. Run dirs
+  `outputs/mechanism/b2/vnbench/planted_N<N>/{select,kevidence,k4,k8}/`.
+- Slots now: 2h_2g 3 free (2 GPUs), 12h_4g 1, 24h_1g 3; 24h_4g, 4d_1g, 72h_8g full.
+- To submit now: `b2_mmred` (24h_1g). The B1 full evaluation waits for the trainers (epoch 2 of 3 running).
+- 10:42 **Job 345783** `b2_mmred` submitted (`cells/b2_mmred.txt`, a100-public, 24h_1g, 10:00:00; dry-run read, command
+  line verified) -> `outputs/mechanism/b2/mmred/seq_len_<N>/{select,kevidence,k4,k8}/`.
+
+### 2026-12-09 10:43 landed: B2 VNBench complete (in band); B1 preview seed 0; B3 partial — **B3 on MMReD is not a valid reading (report to Tal)**
+- **B2 VNBench, 345543: CHAIN PASSED 20/20** (2:40). Last cell N=128 k=8: 0.731 (876/1198). In band at every N
+  (table in the entry above; SigLIP top-k = plain's level at N >= 16, 14 points under the stored G at N=64).
+- **B1 preview** (epoch-1 adapters, 240 rows per split; a preview, not the cell): seed 0 (345502, COMPLETED 3:02)
+  seq 8 / 32 / 64 / 128 = 0.725 / 0.458 / 0.392 / 0.246; seed 1 so far 0.696 / 0.308 / 0.171; seed 2 so far
+  0.725 / 0.446 / 0.333. Frozen plain on the full splits: seq 8 0.515. Direction: in band (lift at 8, collapse
+  from 32). Run dirs `outputs/mechanism/b1_lora/eval_ep0_preview/seed{s}/seq_len_<N>_test/`.
+- **C1 so far**: VNBench N=64 P 0.717 (964/1344), O 0.879 (1181/1344); MMReD seq8 P 0.515, O 0.634, G_stored 0.562,
+  G_seed0 0.564, G_seed1 0.552 (1,200 rows each). Paired intervals when the chains finish.
+- **B3 VNBench (345474), 4 of 5 done, valid**: 32B plain, 450 rows per N: N=8 0.864 [0.831, 0.896], N=16 0.853,
+  N=32 0.813, N=64 0.811 [0.773, 0.847]; every output parses (a bare letter). N=128 running.
+- **B3 MMReD (345475: seq 8 / 16 / 32 done, 64 running; 345476: seq 128 running): the number is an answer-format
+  artefact.** Face value: 0.327 / 0.354 / 0.383, i.e. rising with N, which is the cell's "changes the claim if"
+  column (flat in N) and is below the 7B on the same 480 seq-8 rows (0.525). Cause, from eval.csv: on 324 / 275 /
+  250 of the 480 rows the 32B does not answer in the paper's JSON form but starts reasoning aloud ("To determine
+  ..., let's analyze ... step by step") and is cut at evaluate's 24-token budget before any answer (accuracy 0.05
+  to 0.14 on those rows; an answer field appears in 2 / 4 / 8 of them). Ten task types score 0.00 at seq 8 for
+  this reason (crowded_room: 7B 0.70, 32B 0.00). On the rows where it does answer directly (156 / 205 / 230) it
+  scores 0.910 / 0.712 / 0.643, but that subset changes with N, so it is not a clean curve either.
+  **Not a finding about scale; not rerun without Tal's word** (a longer --max-new-tokens or a forced answer prefix
+  is a protocol change against the 7B's rows). The two running MMReD jobs are left to finish as the 24-token record.

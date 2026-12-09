@@ -492,3 +492,23 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   only tie the leader. The tests now pin that as a property; the generic pair does not reach argmax qtypes.
 - Not done, held with R10: the second pass on `probe_hahn.main` (one row = one function), the golden
   regeneration and check, the final proofs on the final bytes.
+
+### 2026-12-09 10:37 Tal's decision on R10: option 2 (direct check first)
+- Tal: "option 2, and yes submit the held jobs". R10 stays uncommitted until the check is read.
+- The check (one GPU job, one forward per row, so no run-to-run difference enters): at the answer row of the same
+  180 VNBench rows (planted N=64, plain), four readings of the same attention row per layer and head:
+  A = the legacy recomputation (q_proj / k_proj hooks, rotation redone in float32); B = `core.attention` (the
+  kernel's own rotated tensors, dot product in float32); E = the eager formula on the kernel's tensors (dot product
+  in the model's bf16, softmax in float32: what `output_attentions` would return); K = the sdpa kernel itself,
+  called a second time with the values replaced by group indicators, so its output IS the mass per group.
+- Rule, stated before the run: K is the reference (it is the model's own arithmetic). On the (row, head, group)
+  values where A and B differ by more than 2e-3: B is accepted if it is at least as close to K as A is (median
+  |B - K| <= median |A - K|); if A is closer, R10 is not accepted as written and goes back to Tal. The size of
+  |E - K| and of K's own bf16 resolution is reported next to it, so a gap that is inside the model's own rounding
+  is named as such.
+- 10:42 check tooling written (uncommitted until its smoke is green): `sbatch/lib/attention_reference.py` (GPU; the
+  four readings in one forward), `sbatch/lib/attention_reference_summary.py` (CPU; the rule; tested on a synthetic
+  table), `sbatch/parity_attention_reference.sbatch`. Dry-run read.
+- **Smoke: job 345791** `attn_ref_s0` (a100-public, 2h_2g, 01:00:00, LIMIT=1 = 9 rows) ->
+  `outputs/_scratch/attention_reference_s0/`. Command line verified. Green = it runs end to end and, where a and b
+  agree, k agrees with them (that is the test that the indicator call reads what it should).
