@@ -385,3 +385,30 @@ and report) or `inconclusive` (with the reason).
 
   The two H200 jobs queue behind ten pending jobs of other users on its one node. If they have not started by
   tomorrow morning, N = 128 falls back to the unfenced arms on an A100 and the gated N = 128 rows are reported pending.
+
+### 2026-12-09 13:05 MY ERROR: a code commit broke the reads of chains that were already running; B2 MMReD resubmitted
+- **What happened.** 345783 `b2_mmred` ended FAILED 2:21:16: CHAIN PASSED 9/20, commands 7, 8, 10–12, 14–16, 18–20
+  failed in 0 s with `ImportError: cannot import name 'READOUTS' from 'core.method'`. A chain is one python process:
+  it keeps the modules it imported at its start and re-reads each script file per command. At 11:55 I committed the
+  constrained readout (`b9be7f0`) into the working tree that these jobs run from; the new `evaluate.py` then
+  asked the process's old `core.method` for a name it does not have. I knew this hazard for draft trees and did
+  not apply it to the working tree.
+- **What is and is not affected.** No number is wrong: a command either ran entirely on the code the process loaded
+  at its start, or it failed at import before reading a row (R10 and R11 touched no file these chains run; the
+  only changed script they re-read is `evaluate.py`, and it fails immediately). Lost: wall-clock only.
+  - `b2_mmred`: its five selections and four reads (seq 8 all three k, seq 16 k = evidence) are done; 11 reads were not run.
+  - Still running from before 11:55, and due to fail their remaining `evaluate.py` commands the same way:
+    345540 `c1_vnbench_N128` (its four G reads), 345542 `c1_mmred_seq64` (its four G reads), 345493
+    `c2_mmred_seq64` (its last position mode). Their running commands (capture, selections, the read in flight)
+    are valid. Each is resubmitted when it ends; the done markers make a resubmit run only what is missing.
+  - Started after 11:55, on the new code throughout, unaffected: the B3 rerun (346141-43) and the M jobs (346246-54).
+- **Resubmitted: job 346341** `b2_mmred` (a100/l40s, 24h_1g, 06:00:00): the same cell file; the nine finished
+  commands carry `.chain_done`. Its reads run on `b9be7f0`+, whose default readout is byte-equal to the code the
+  first nine ran on (the evaluate goldens).
+- **Rule from now on:** nothing under `core/`, `experiments/` or `sbatch/lib/` is committed to the working tree
+  while a chain started before the commit is running. R12 stays a draft for that reason. A code snapshot per job
+  (a detached, sparse git worktree on the node) would remove the hazard; proposed, not built.
+- B2 MMReD so far: seq 8 k = evidence / 4 / 8 = 0.507 / 0.528 / 0.515; seq 16 k = evidence 0.427.
+- B3 rerun so far (constrained readout, the same 480 rows, parse_fail 0): 32B seq 8 / 16 = 0.665 / 0.554;
+  7B 0.552 / 0.425 (7B free generation on the same seq-8 rows: 0.525).
+- M1: 22 of 30 plain runs and 20 of 24 gated runs done after 35 minutes.

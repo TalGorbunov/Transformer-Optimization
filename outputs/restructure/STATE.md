@@ -595,6 +595,6 @@ running and is left to finish as evidence. M1–M4 stay blocked.
     `tests/test_data.py`.
   - pyflakes clean on every touched file (two unused imports the move left were dropped).
 - **Proof: job 346281** `r12_tests` (cpu-amd, 4h_0g, 03:00:00, --exclude=n322 for the goldens' CPU family): the whole
-  CPU suite of the draft (25 files, one process). cpu-amd starves in daytime; it is expected to run tonight.
+  CPU suite of the draft (24 files, one process). cpu-amd starves in daytime; it is expected to run tonight.
 - Not committed before the running Part B chains finish: they import `core/` from the working tree command by
   command, and R12 changes modules they have loaded.
