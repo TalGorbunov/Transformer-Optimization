@@ -6,7 +6,8 @@ tests/golden/evaluate/<scenario>/ (tests/_golden.py says how the runs are made s
 Scenarios (MMReD fixture rows / the synthetic VNBench-shaped tree):
   one-pass   plain, question-first, dense fenced (--arm and the --layout/--fence flags), dense oracle gate,
              batched fenced and gated (--fast), a fitted gate on the batched path, text-only (--no-frames),
-             evidence-only (--unit), the letter readout on the dense plain / dense fenced paths;
+             evidence-only (--unit), the letter readout on the dense plain / dense fenced paths, the constrained
+             readout (plain, and the scan-free two-pass read);
   two-pass   oracle, a fitted gate (--gate-npz), --kept-from, --merge-kept-runs, every --two-pass-positions mode,
              --two-pass-mask fenced, --two-pass-captions timestamps, each under generation or the letter readout;
   rows       --limit, --per-qtype, --limit-per-qtype, --qtypes, --qids-file (strict and with a missing qid),
@@ -37,6 +38,7 @@ TINY_HIDDEN = 64                 # hidden size of the tiny model: the fitted gat
 GATE_LEGACY_LAYER = 2            # legacy numbering: the gate reads decoder module 1 of the tiny model's 3
 GATE_SD_FLOOR = 1e-3             # a coordinate that is constant over the captured slots must not divide by zero
 MAX_NEW_TOKENS = "4"             # a random model never stops by itself; four tokens bound the cache-free decodes
+CONSTRAINED = ("--readout", "constrained", "--max-new-tokens", "16")    # room for an answer spelled letter by letter
 MMRED_ROWS = ("--config", "seq_len_8")
 PLANTED_ROWS = ("--protocol", "planted", "--n-frames", "8")
 TWO_PASS = ("--arm", "gated", "--fast", "--two-pass")
@@ -76,6 +78,12 @@ SCENARIOS: Tuple[Scenario, ...] = (
              TWO_PASS + ("--two-pass-positions", "packed-far-question", "--limit", "3")),
     Scenario("mmred_twopass_spread", "mmred", MMRED_ROWS,
              TWO_PASS + ("--two-pass-positions", "spread-adjacent-question", "--limit", "3")),
+    Scenario("mmred_plain_constrained", "mmred", MMRED_ROWS,
+             ("--arm", "plain", "--per-qtype", "1", "--qtypes", "first_app", "steps_in_room", "who_spend")
+             + CONSTRAINED),
+    Scenario("mmred_kept_from_constrained", "mmred", MMRED_ROWS,
+             ("--arm", "plain", "--two-pass", "--kept-from", "{kept:mmred_twopass_oracle}", "--limit", "6")
+             + CONSTRAINED),
     Scenario("video_plain_letters", "vnbench", PLANTED_ROWS, ("--arm", "plain", "--readout", "letters")),
     Scenario("video_plain_generate", "vnbench", PLANTED_ROWS, ("--arm", "plain", "--limit", "4")),
     Scenario("video_fenced_dense_letters", "vnbench", PLANTED_ROWS,
@@ -124,8 +132,9 @@ def command(scenario: Scenario, tmp_root: Path, eval_csv_of: Dict[str, Path]) ->
             flag = str(eval_csv_of[flag[len("{kept:"):-1]])
         gate = tmp_root / f"gate_{scenario.dataset}.npz"
         flags.append(flag.replace("{gate}", str(gate)).replace("{qids}", str(qids)))
-    return ["--dataset", scenario.dataset, "--data-root", str(tmp_root / scenario.dataset), *scenario.rows, *flags,
-            "--max-new-tokens", MAX_NEW_TOKENS, "--output", str(tmp_root / "out" / scenario.name)]
+    # the default budget comes before the scenario's flags, so a scenario can give its own (the last one counts)
+    return ["--dataset", scenario.dataset, "--data-root", str(tmp_root / scenario.dataset), *scenario.rows,
+            "--max-new-tokens", MAX_NEW_TOKENS, *flags, "--output", str(tmp_root / "out" / scenario.name)]
 
 
 def test_evaluate_scenarios() -> None:

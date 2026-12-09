@@ -1,0 +1,5 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,n_read,gate_fp,gate_fn,tokens,k,unit_eff
+0004671,steps_in_room,8,number,1,"{ ""answer"": ""180"" }",180,0,1,,1,1,1,0,0,161,,
+0003625,first_app,8,room,Garden,"{ ""answer"": ""Office"" }",Office,0,1,,1,0,1,0,0,159,,
+0004515,who_spend,8,person,Daniel,"{ ""answer"": ""Mary"" }",Mary,0,1,,7,1 2 3 4 5 6 7,7,0,0,269,,
+0004694,steps_in_room,8,number,5,"{ ""answer"": ""180"" }",180,0,1,,5,3 4 5 6 7,5,0,0,234,,

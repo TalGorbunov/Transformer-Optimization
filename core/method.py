@@ -4,7 +4,8 @@ original: legacy/v3/experiments/evaluate.py.
 
   entry points  make_reader, scan, read, one_pass, two_pass -> PassResult; SkipRow, oracle_keep;
                 dense_forward -> DenseOutput (the one masked dense forward every script shares)
-  readouts      LetterReadout, letter_readout, option_letters, answer_of
+  readouts      LetterReadout, letter_readout, option_letters, answer_of; READOUTS, generated_text (free
+                generation, or core.constrained.ConstrainedDecoder under the dataset's answer form)
   kept frames   kept_sample, merge_kept_runs, kept_indices, load_kept_sets, original_index
   the read      Reader, ReadGeometry, ReadResult, read (read_unfenced / read_with_geometry behind it),
                 first_logits_dense, first_logits_fenced
@@ -31,6 +32,7 @@ from torch.nn.attention import sdpa_kernel
 
 from .backbones import base as bb
 from .backbones.runtime import ModelRuntime, get_layers
+from .constrained import ConstrainedDecoder
 from .data.base import DatasetSpec, Sample
 from .data.videoqa import NEEDLE_DUR
 from .fastpath import FastResult, fenced_forward
@@ -38,6 +40,7 @@ from .fence import FENCED_SDPA, FenceHooks, Span, build_block_mask, greedy_decod
 from .prompt import Arm, build_messages
 
 
+READOUTS = ("generate", "letters", "constrained")   # free text | first-token letter choice | held to the answer form
 OPTION_LETTERS = "ABCDE"                     # core.data.mcq.OPTIONS: at most five lettered choices on every MCQ dataset
 LETTER_SPELLINGS = ("{letter}", " {letter}")  # how a letter can start the answer; only single-token spellings count
 TWO_PASS_LAYOUT = "paper"                    # the official layout (frames, then the question): regime E's read
@@ -199,6 +202,7 @@ class Reader:
     eos_id: int
     stop_fn: Any
     device: Any
+    constrained: Optional[ConstrainedDecoder] = None     # set by readout="constrained"; unfenced generation only
 
 
 @dataclass(frozen=True)
@@ -321,6 +325,30 @@ def encode_read(reader: Reader, sample: Sample, captions: str = "none") -> Dict[
     return bb.encode(reader.bspec, reader.processor, messages, reader.device)
 
 
+def generated_text(reader: Reader, enc: Dict[str, Any], sample: Sample) -> str:
+    """The answer text of an unfenced prompt: free greedy generation, or, under the constrained readout, the
+    dataset's answer prefix forced and the continuation held to the sample's answer form (the text then starts
+    with that prefix, so the dataset's parser reads it like any other output)."""
+    if reader.constrained is None:
+        n_tokens = int(enc["input_ids"].shape[1])
+        generated = reader.model.generate(**enc, max_new_tokens=reader.max_new, do_sample=False,
+                                          pad_token_id=reader.eos_id)
+        return reader.tokenizer.decode(generated[0, n_tokens:], skip_special_tokens=True)
+    form = reader.spec.answer_form(sample)
+    if form is None:
+        raise ValueError(f"{reader.spec.name} states no answer form (row {sample.qid}): no constrained readout")
+    prefix = reader.spec.answer_prefix
+    prefix_ids = reader.tokenizer(prefix, add_special_tokens=False).input_ids
+    return prefix + reader.constrained.generate(reader.model, enc, prefix_ids, form, eos_id=reader.eos_id,
+                                                max_new=reader.max_new)
+
+
+def refuse_constrained(reader: Reader, path: str) -> None:
+    """The constrained readout decodes through model.generate; the cache-free fenced decoders do not take it."""
+    if reader.constrained is not None:
+        raise ValueError(f"the constrained readout reads unfenced generation only, not {path}")
+
+
 def read_unfenced(reader: Reader, sample: Sample) -> ReadResult:
     """The plain read of a sample's frames. Generation when the reader has no letter readout, else one forward for the
     letter logits (the text stays empty)."""
@@ -329,8 +357,8 @@ def read_unfenced(reader: Reader, sample: Sample) -> ReadResult:
     if reader.readout is not None:
         return "", first_logits_dense(reader, enc), n_tokens
     with torch.inference_mode():
-        gen = reader.model.generate(**enc, max_new_tokens=reader.max_new, do_sample=False, pad_token_id=reader.eos_id)
-    return reader.tokenizer.decode(gen[0, n_tokens:], skip_special_tokens=True), None, n_tokens
+        text = generated_text(reader, enc, sample)
+    return text, None, n_tokens
 
 
 def mapped_positions(reader: Reader, enc: Dict[str, Any], blocks: Sequence[Span], fin_start: int, kept: Sequence[int],
@@ -364,6 +392,7 @@ def read_with_geometry(reader: Reader, sample: Sample, geometry: ReadGeometry) -
     measured against the same prompt without them."""
     if reader.hooks is None:
         raise ValueError("a two-pass read with a non-default geometry needs the fence hooks installed")
+    refuse_constrained(reader, "a two-pass read with a non-default geometry")
     enc = encode_read(reader, sample, geometry.captions)
     n_tokens = int(enc["input_ids"].shape[1])
     blocks, fin_start = bb.blocks(reader.bspec, enc["input_ids"][0].cpu(), reader.sid, TWO_PASS_LAYOUT)
@@ -449,17 +478,21 @@ class PassResult:
 
 def make_reader(runtime: ModelRuntime, spec: DatasetSpec, *, readout: str = "generate", max_new: int = 24,
                 hooks: bool = False) -> Reader:
-    """The Reader of a loaded backbone on one dataset. readout="letters" = forced choice among the option letters.
+    """The Reader of a loaded backbone on one dataset. readout="letters" = forced choice among the option letters;
+    readout="constrained" = generation held to the dataset's answer form (core.constrained; unfenced reads only).
     hooks=True installs the mask hooks the dense fenced path and every non-plain read geometry need; remove them
     with reader.hooks.remove() when done."""
     if runtime.spec is None:
         raise ValueError("make_reader needs the runtime's BackboneSpec (load it with core.backbones.base.load_runtime)")
+    if readout not in READOUTS:
+        raise ValueError(f"readout must be one of {READOUTS}, got {readout!r}")
     model, tokenizer = runtime.model, runtime.tokenizer
     return Reader(model=model, base_model=model, tokenizer=tokenizer, processor=runtime.processor, bspec=runtime.spec,
                   spec=spec, sid=bb.special_ids(runtime.spec, tokenizer),
                   hooks=FenceHooks(get_layers(model)).install() if hooks else None,
                   readout=letter_readout(tokenizer) if readout == "letters" else None, max_new=max_new,
-                  eos_id=int(tokenizer.eos_token_id), stop_fn=spec.stop_decoding, device=runtime.device)
+                  eos_id=int(tokenizer.eos_token_id), stop_fn=spec.stop_decoding, device=runtime.device,
+                  constrained=ConstrainedDecoder(tokenizer) if readout == "constrained" else None)
 
 
 def oracle_keep(sample: Sample) -> List[bool]:
@@ -479,18 +512,16 @@ def scan(reader: Reader, sample: Sample, keep: Keep, *, layout: str = "question-
                           keep=keep, capture_layers=capture_layers, decode=False, chunk_tokens=chunk_tokens)
 
 
-def unfenced_answer(reader: Reader, enc: Dict[str, Any], n_frames: int) -> Tuple[str, Optional[torch.Tensor]]:
-    """(text, first logits) of the plain dense read: model.generate, or one forward under the letter readout."""
-    n_tokens = int(enc["input_ids"].shape[1])
+def unfenced_answer(reader: Reader, enc: Dict[str, Any], sample: Sample) -> Tuple[str, Optional[torch.Tensor]]:
+    """(text, first logits) of the plain dense read: generated_text, or one forward under the letter readout."""
     try:
         if reader.readout is not None:
             return "", first_logits_dense(reader, enc)
-        generated = reader.model.generate(**enc, max_new_tokens=reader.max_new, do_sample=False,
-                                          pad_token_id=reader.eos_id)
-        return reader.tokenizer.decode(generated[0, n_tokens:], skip_special_tokens=True), None
+        return generated_text(reader, enc, sample), None
     except torch.cuda.OutOfMemoryError:              # the longest unfenced prompts (evidence-only clips, ~55 K tokens)
         torch.cuda.empty_cache()
-        raise SkipRow("too_long", f"CUDA OOM at {n_tokens} tokens ({n_frames} frames)") from None
+        n_tokens = int(enc["input_ids"].shape[1])
+        raise SkipRow("too_long", f"CUDA OOM at {n_tokens} tokens ({sample.n_frames} frames)") from None
 
 
 def fenced_answer(reader: Reader, enc: Dict[str, Any], layout: str, n_frames: int,
@@ -499,6 +530,7 @@ def fenced_answer(reader: Reader, enc: Dict[str, Any], layout: str, n_frames: in
     mask injected by reader.hooks, `keep` hiding blocks from the tail."""
     if reader.hooks is None:
         raise ValueError("the dense fenced read needs the mask hooks: make_reader(..., hooks=True)")
+    refuse_constrained(reader, "the dense fenced read")
     bspec = reader.bspec
     try:
         blocks, fin = bb.blocks(bspec, enc["input_ids"][0].cpu(), reader.sid, layout)
@@ -531,13 +563,14 @@ def dense_read(reader: Reader, sample: Sample, arm: Arm, max_seq_tokens: int) ->
         if arm.fence:
             raw, first_logits = fenced_answer(reader, enc, arm.layout, len(frames), keep)
         else:
-            raw, first_logits = unfenced_answer(reader, enc, len(frames))
+            raw, first_logits = unfenced_answer(reader, enc, sample)
     return PassResult(raw, first_logits, n_tokens, gate_keep=keep, read_keep=keep)
 
 
 def batched_read(reader: Reader, sample: Sample, arm: Arm, keep: Keep, capture_layers: Sequence[int],
                  chunk_tokens: int, max_seq_tokens: int) -> PassResult:
     """One pass on the batched fenced path: the blocks are encoded per frame, the read sees prefix + kept blocks."""
+    refuse_constrained(reader, "the batched fenced read")
     if keep is None and arm.gate == "oracle":
         keep = oracle_keep(sample)
     try:

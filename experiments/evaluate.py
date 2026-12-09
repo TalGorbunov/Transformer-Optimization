@@ -40,7 +40,10 @@ is a forced choice
 among the option letters at the first answer token (their logits; no generation, no parsing; MCQ datasets
 only): the readout for backbones that answer in prose (InternVL3.5 on VNBench, 2026-10-11). On the batched
 path the same forward gives both readouts (`raw` = the generated text, `pred` = the letter). Run dirs carry
-_twopass / _letters.
+_twopass / _letters. --readout constrained (2026-12-09) is generation held to the dataset's answer form: the
+assistant turn opens with the answer prefix ('{ "answer": "') and every token must keep the text an allowed answer
+(MMReD: the official inference's guided_json schema per answer type, core.constrained). For backbones that reason
+aloud instead of answering (Qwen2.5-VL-32B on MMReD); unfenced reads only; run dirs carry _constrained.
 
 Anchors (run dirs under outputs/scaleup/ and outputs/diag/; the Four Walls page, docs/FOUR_WALLS_2026-10-20.md):
   MMReD seq_len_8 test, --arm plain (the P column)                         -> 618/1200 = 0.515 (jobs 156676, 159293)
@@ -78,9 +81,9 @@ from core.backbones import BackboneSpec  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.data import Sample  # noqa: E402
 from core.data.videoqa import UNIT_OFFSETS  # noqa: E402
-from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, LinearGate, PassResult, ReadGeometry,  # noqa: E402
-                         Reader, SkipRow, answer_of, kept_indices, kept_sample, load_gate, load_kept_sets,
-                         make_reader, one_pass, option_letters, read, two_pass)
+from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, READOUTS, LinearGate, PassResult,  # noqa: E402
+                         ReadGeometry, Reader, SkipRow, answer_of, kept_indices, kept_sample, load_gate,
+                         load_kept_sets, make_reader, one_pass, option_letters, read, two_pass)
 from core.metrics import bootstrap_ci  # noqa: E402
 from core.prompt import ARMS, LAYOUTS, Arm  # noqa: E402
 from experiments._common import (DataSelection, RowWriter, add_data_args, add_model_args,  # noqa: E402
@@ -164,9 +167,10 @@ def build_parser() -> argparse.ArgumentParser:
     contract.add_argument("--max-seq-tokens", type=int, default=24000, help="refuse the dense fenced path above this")
     add_two_pass_args(parser.add_argument_group("two-pass read (THE METHOD)"))
     readout = parser.add_argument_group("readout")
-    readout.add_argument("--readout", choices=("generate", "letters"), default="generate",
+    readout.add_argument("--readout", choices=READOUTS, default="generate",
                          help="letters = forced choice among the option letters at the first answer token "
-                              "(their logits; no parsing; MCQ datasets only)")
+                              "(their logits; no parsing; MCQ datasets only); constrained = generation held to "
+                              "the dataset's answer form after its answer prefix (unfenced reads only)")
     readout.add_argument("--max-new-tokens", type=int, default=24)
     unit = parser.add_argument_group("UNIT baseline")
     unit.add_argument("--res", choices=("lo", "hi"), default=None,
@@ -224,6 +228,10 @@ def check_read_flags(args: argparse.Namespace, arm: Arm, gate: str, geometry: Re
     if not geometry.is_plain and not args.two_pass:
         raise SystemExit("--two-pass-positions / --two-pass-mask / --two-pass-captions shape the two-pass read: "
                          "add --two-pass")
+    fenced_decoding = (arm.fence and not args.two_pass) or (args.two_pass and not geometry.is_plain)
+    if args.readout == "constrained" and fenced_decoding:
+        raise SystemExit("--readout constrained decodes through model.generate: an unfenced arm, or a two-pass read "
+                         "with the plain geometry")
     if args.merge_kept_runs and not args.two_pass:
         raise SystemExit("--merge-kept-runs is a two-pass read: add --two-pass")
     if args.fast and not arm.fence:
@@ -231,15 +239,16 @@ def check_read_flags(args: argparse.Namespace, arm: Arm, gate: str, geometry: Re
 
 
 def run_tag_of(args: argparse.Namespace, regime: str, geometry: ReadGeometry) -> str:
-    """faithful[_fast][_mp<N>][_<regime>][_res<mode>][_twopass<geometry>[_merged][_kept-from]][_letters]: the run
-    dir's name after its timestamp. Table scripts glob on these tags; never rename one."""
+    """faithful[_fast][_mp<N>][_<regime>][_res<mode>][_twopass<geometry>[_merged][_kept-from]][_letters |
+    _constrained]: the run dir's name after its timestamp. Table scripts glob on these tags; never rename one."""
+    readout_tag = "" if args.readout == "generate" else "_" + args.readout
     kept_tag = "_kept-from" if args.kept_from is not None else ""
     merged_tag = "_merged" if args.merge_kept_runs else ""
     twopass_tag = ("_twopass" + geometry.tag + merged_tag + kept_tag) if args.two_pass else ""
     return (f"faithful{'_fast' if args.fast else ''}"
             f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
             f"{'_' + regime if regime else ''}{'_res' + args.res if args.res else ''}"
-            f"{twopass_tag}{'_letters' if args.readout == 'letters' else ''}")
+            f"{twopass_tag}{readout_tag}")
 
 
 def plan_of(args: argparse.Namespace) -> EvalPlan:
@@ -299,6 +308,8 @@ def rows_of(args: argparse.Namespace, plan: EvalPlan) -> EvalRows:
                    for sample in samples]
     if args.readout == "letters" and samples:
         option_letters(samples[0])                       # lettered choices are required; fail before the model loads
+    if args.readout == "constrained" and samples and spec.answer_form(samples[0]) is None:
+        raise SystemExit(f"--readout constrained: {spec.name} states no answer form")
     return EvalRows(samples, selection.qids_missing, without_evidence)
 
 

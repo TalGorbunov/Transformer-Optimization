@@ -15,12 +15,21 @@ import random
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from ..constants import SEQ_LENS
+from ..constants import CHARS, NOBODY, ROOMS, SEQ_LENS
 from ..metrics import split_by_answer
 from ..mmred import NUMERIC_QTYPES, QTYPES, evidence_frames, load_split, recompute_answer, states
-from ..prompt import ANSWER_PREFIX, SYSTEM_PROMPT, answer_target, exact_match, parse_answer
-from .base import DatasetSpec, FlipPair, Sample, evidence_strata
+from ..prompt import ANSWER_CLOSING, ANSWER_PREFIX, SYSTEM_PROMPT, answer_target, exact_match, parse_answer
+from .base import AnswerForm, DatasetSpec, FlipPair, Sample, evidence_strata
 from .mmred_flips import answer_labels, flip_pair_of
+
+MAX_ANSWER_DIGITS = 3                      # a count is at most the sequence length, and SEQ_LENS stop at 128
+# The official inference's guided_json schema per answer type (upstream scripts/openai_server_inference.py:
+# RoomAnswer | NumberAnswer | PersonAnswer), keyed by the row's `atype` as there.
+ANSWER_FORMS = {
+    "room": AnswerForm(choices=tuple(ROOMS), closing=ANSWER_CLOSING),
+    "number": AnswerForm(max_digits=MAX_ANSWER_DIGITS, closing=ANSWER_CLOSING),
+    "person": AnswerForm(choices=(*CHARS, NOBODY), closing=ANSWER_CLOSING),
+}
 
 
 class MMReD(DatasetSpec):
@@ -86,6 +95,13 @@ class MMReD(DatasetSpec):
 
     def answer_labels(self, sample: Sample) -> List[str]:
         return answer_labels(sample.qtype)
+
+    def answer_form(self, sample: Sample) -> AnswerForm:
+        answer_type = sample.meta.get("atype")
+        if answer_type not in ANSWER_FORMS:
+            raise ValueError(f"mmred: row {sample.qid} has atype {answer_type!r}; expected one of "
+                             f"{sorted(ANSWER_FORMS)}")
+        return ANSWER_FORMS[answer_type]
 
     def stratum(self, sample: Sample) -> Optional[int]:
         """A numeric qtype is stratified by its gold (on steps_in_room that is the number of evidence frames);

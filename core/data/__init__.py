@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Dict
 
-from .base import DatasetSpec, FlipPair, Sample, stratified_order
+from .base import AnswerForm, DatasetSpec, FlipPair, Sample, stratified_order
 from .mmred import MMReD
 from .videoqa import HERBench, Minerva, VNBench, VNBench4
 
@@ -19,4 +19,5 @@ def get_dataset(name: str) -> DatasetSpec:
         raise KeyError(f"unknown dataset {name!r}; registered: {sorted(DATASETS)}") from None
 
 
-__all__ = ["DATASETS", "DEFAULT_DATASET", "DatasetSpec", "FlipPair", "Sample", "get_dataset", "stratified_order"]
+__all__ = ["DATASETS", "DEFAULT_DATASET", "AnswerForm", "DatasetSpec", "FlipPair", "Sample", "get_dataset",
+           "stratified_order"]

@@ -27,6 +27,44 @@ from PIL import Image
 
 
 FLIP_KINDS = ("evid", "needle", "generic", "ablate")
+DIGITS = "0123456789"
+
+
+@dataclass(frozen=True)
+class AnswerForm:
+    """The closed set of texts a constrained answer may be, after the dataset's answer_prefix: one of `choices`, or
+    (no choices) an integer of 1 to `max_digits` digits; then `closing`. core.constrained decodes under one."""
+    choices: Tuple[str, ...] = ()
+    max_digits: int = 0
+    closing: str = ""
+
+    def __post_init__(self) -> None:
+        if bool(self.choices) == bool(self.max_digits):
+            raise ValueError("an AnswerForm is either a set of choices or an integer of max_digits digits")
+
+    @property
+    def alphabet(self) -> FrozenSet[str]:
+        """Every character an allowed answer can contain."""
+        return frozenset(("".join(self.choices) if self.choices else DIGITS) + self.closing)
+
+    def accepts(self, text: str) -> bool:
+        """True when `text` is the beginning of an allowed answer (the empty text is)."""
+        if self.choices:
+            return any((choice + self.closing).startswith(text) for choice in self.choices)
+        n_digits = len(text) - len(text.lstrip(DIGITS))
+        rest = text[n_digits:]
+        if not rest:
+            return n_digits <= self.max_digits
+        return 1 <= n_digits <= self.max_digits and self.closing.startswith(rest)
+
+    def complete(self, text: str) -> bool:
+        """True when `text` is a whole allowed answer, closing included."""
+        if not text.endswith(self.closing):
+            return False
+        value = text[: len(text) - len(self.closing)]
+        if self.choices:
+            return value in self.choices
+        return 1 <= len(value) <= self.max_digits and all(character in DIGITS for character in value)
 
 
 @dataclass(frozen=True)
@@ -199,6 +237,11 @@ class DatasetSpec(ABC):
         """The closed set of answers this row can take, each identified by its first token at the answer row
         (the vocabulary a first-token margin is read over)."""
         raise ValueError(f"{self.name}: no closed answer vocabulary for qtype {sample.qtype!r}")
+
+    def answer_form(self, sample: Sample) -> Optional[AnswerForm]:
+        """The texts this row's answer may be, for the constrained readout (core.constrained), or None when the
+        dataset states none."""
+        return None
 
     def stratum(self, sample: Sample) -> Optional[int]:
         """The row's stratum for a --k-list / --gold-set quota: by default its number of evidence frames
