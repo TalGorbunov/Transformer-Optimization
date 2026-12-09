@@ -339,3 +339,18 @@ and report) or `inconclusive` (with the reason).
   without a legacy protocol, video ablation pairs on Qwen-7B and InternVL3.5, the photograph on InternVL3.5.
   Green = every run writes rows; gated photographs show filler mass 0; the flip probes measure pairs on every
   type / task asked. InternVL depth mapping: modules 15 21 26 31 35, hidden states 21 26 36.
+
+### 2026-12-09 12:05 B3 free-generation jobs finished (the 24-token record; MMReD rows are the answer-format artefact)
+- 345474 `b3_vnbench` COMPLETED 3:29:52 (5/5); 345475 `b3_mmred_short` COMPLETED 4:38:45 (4/4); 345476
+  `b3_mmred_128` COMPLETED 4:37:35 (1/1; 41.9 K tokens fit the A100, no `too_long`).
+- 32B on MMReD under free generation, 480 rows per N (not a reading of scale, see the entry of 10:40):
+
+  | seq | accuracy | starts with the JSON answer (its accuracy) | reasons aloud first |
+  |---|---|---|---|
+  | 8 | 0.327 | 156 (0.910) | 324 |
+  | 16 | 0.354 | 205 (0.712) | 275 |
+  | 32 | 0.383 | 230 (0.643) | 250 |
+  | 64 | 0.358 | 217 (0.576) | 263 |
+  | 128 | 0.217 | 215 (0.460) | 265 |
+
+  Run dirs `outputs/mechanism/b3/mmred/seq_len_<N>/`. The constrained rerun (346141-43) replaces these rows.
