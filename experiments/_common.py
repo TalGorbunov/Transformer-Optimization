@@ -7,7 +7,8 @@ of these blocks and asked the dataset for its identity by name; the dataset's an
 
   flags       add_data_args, add_model_args, add_row_args, add_output_args
   resolve     resolve_data(args) -> DataSelection, resolve_backbone(args), check_qtypes
-  rows        select_rows (the four row budgets of evaluate.py), rows_of_qtype, read_qids
+  rows        select_rows (the four row budgets of evaluate.py), rows_of_qtype, read_qids, rows_per_stratum (the
+              probes' quota per stratum)
   model       load_model
   run dir     open_run_dir (a new dir, or --resume RUN_DIR after checking its config.json), new_run_dir, job_tag,
               write_config (adds the git commit of the code), RowWriter (a csv that survives a walltime kill)
@@ -24,7 +25,7 @@ import subprocess
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, TextIO
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Sequence, Set, TextIO
 
 from core.backbones import BACKBONES, DEFAULT_BACKBONE, BackboneSpec, get_backbone
 from core.backbones import base as bb
@@ -179,6 +180,35 @@ def select_rows(samples: Sequence[Sample], data: DataSelection, *, qtypes: Optio
         return RowSelection(kept)
     ordered = stratified_order(samples, seed, key=spec.stratify_key)
     return RowSelection(ordered[:limit] if limit else ordered)
+
+
+def rows_per_stratum(rows: Sequence[Sample], spec: DatasetSpec, strata: Optional[Sequence[int]], limit: int,
+                     skipped: Dict[str, int]) -> Iterator[Sample]:
+    """The rows of ONE task type a probe measures, in the given order: `limit` rows, or with `strata` (--k-list)
+    `limit` rows per listed stratum (spec.stratum: MMReD numeric gold, the needle count on video). A task type
+    whose rows have no stratum takes `limit` rows whatever `strata` says. Rows that fail the dataset's integrity
+    check or carry no evidence labels are left out and counted in `skipped` (gold_mismatch / no_evidence)."""
+    stratified = bool(strata) and any(spec.stratum(sample) is not None for sample in rows)
+    need = {stratum: limit for stratum in strata} if stratified else None
+    n_done = 0
+    for sample in rows:
+        if need is None and n_done >= limit:
+            break
+        if need is not None and all(left <= 0 for left in need.values()):
+            break
+        if not spec.verify(sample):
+            skipped["gold_mismatch"] += 1
+            continue
+        stratum = spec.stratum(sample)
+        if need is not None and stratum is not None and need.get(stratum, 0) <= 0:
+            continue
+        if sample.evidence is None:
+            skipped["no_evidence"] += 1
+            continue
+        yield sample
+        if need is not None and stratum is not None:
+            need[stratum] -= 1
+        n_done += 1
 
 
 # ------------------------------------------------------------------ model

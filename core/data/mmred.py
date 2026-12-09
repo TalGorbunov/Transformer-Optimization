@@ -5,17 +5,22 @@ whose evidence is core.mmred.evidence_frames, and whose group is the qid.
 
 Pinned by tests/test_data.py: same qids and order as load_split, evidence == evidence_frames,
 verify() == gold parity on the real seq_len_8 test split, parse/match == core.prompt.
+The diagnostics' view (answer_prefix, answer_labels, stratum, flip_pair; restructure step R11): the answer row is
+reached by teacher-forcing core.prompt.ANSWER_PREFIX, and a flip pair is core.data.mmred_flips' edit of the row,
+re-rendered.
 """
 from __future__ import annotations
 
+import random
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..constants import SEQ_LENS
 from ..metrics import split_by_answer
 from ..mmred import NUMERIC_QTYPES, QTYPES, evidence_frames, load_split, recompute_answer, states
-from ..prompt import SYSTEM_PROMPT, answer_target, exact_match, parse_answer
-from .base import DatasetSpec, Sample, evidence_strata
+from ..prompt import ANSWER_PREFIX, SYSTEM_PROMPT, answer_target, exact_match, parse_answer
+from .base import DatasetSpec, FlipPair, Sample, evidence_strata
+from .mmred_flips import answer_labels, flip_pair_of
 
 
 class MMReD(DatasetSpec):
@@ -27,6 +32,8 @@ class MMReD(DatasetSpec):
     has_train = True
     supports_counterfactual = True
     system_prompt = SYSTEM_PROMPT
+    answer_prefix = ANSWER_PREFIX
+    probe_qtypes = ("steps_in_room",)      # the D2 / D3 cell of the diagnostics
 
     def split_name(self, protocol: str, n_frames: int, split: str) -> str:
         if protocol != "mmred":
@@ -76,6 +83,18 @@ class MMReD(DatasetSpec):
 
     def verify(self, sample: Sample) -> bool:
         return recompute_answer(sample.qtype, sample.question, states(sample.meta)) == sample.answer
+
+    def answer_labels(self, sample: Sample) -> List[str]:
+        return answer_labels(sample.qtype)
+
+    def stratum(self, sample: Sample) -> Optional[int]:
+        """A numeric qtype is stratified by its gold (on steps_in_room that is the number of evidence frames);
+        the other qtypes have no strata."""
+        return int(sample.answer) if sample.qtype in NUMERIC_QTYPES else None
+
+    def flip_pair(self, sample: Sample, root: Path, rng: random.Random, work_dir: Path, *,
+                  with_control: bool = True) -> Optional[FlipPair]:
+        return flip_pair_of(sample, rng, work_dir, with_control)
 
     def report_extras(self, samples: Sequence[Sample], preds: Sequence[Optional[str]]
                       ) -> Dict[str, Tuple[float, int]]:

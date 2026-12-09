@@ -53,9 +53,9 @@ import re
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple, Union
 
-from .base import DatasetSpec, Sample, evidence_strata
+from .base import DatasetSpec, FlipPair, Sample, evidence_strata
 from .mcq import (
-    has_letter, herbench_extract, herbench_prompt, letter_match, lettered, minerva_extract, minerva_prompt,
+    OPTIONS, has_letter, herbench_extract, herbench_prompt, letter_match, lettered, minerva_extract, minerva_prompt,
     vnbench_extract, vnbench_prompt,
 )
 
@@ -270,6 +270,14 @@ def planted_margin(duration: float, n_frames: int) -> float:
     return min(MARGIN_MAX, max(MARGIN_MIN, 0.5 * float(duration) / n_frames))
 
 
+def filler_candidates(pool_t: Sequence[float], evid_t: Sequence[float], margin: float,
+                      intervals: Sequence[Interval] = ()) -> List[int]:
+    """The pool frames that may stand as fillers: >= margin from every evidence time and, when `intervals` is
+    given, outside [a - margin, b + margin] of every evidence interval."""
+    return [i for i, t in enumerate(pool_t) if all(abs(t - e) >= margin for e in evid_t)
+            and not any(a - margin < t < b + margin for a, b in intervals)]
+
+
 def plant(pool_t: Sequence[float], evid_t: Sequence[float], n_frames: int, margin: float,
           intervals: Sequence[Interval] = ()) -> Optional[Tuple[List[int], List[Tuple[float, str, int]]]]:
     """Choose N - k pool fillers >= margin from every evidence time (and, when `intervals` is
@@ -279,8 +287,7 @@ def plant(pool_t: Sequence[float], evid_t: Sequence[float], n_frames: int, margi
     k = len(evid_t)
     if k == 0 or k > n_frames // 2:
         return None
-    cand = [i for i, t in enumerate(pool_t) if all(abs(t - e) >= margin for e in evid_t)
-            and not any(a - margin < t < b + margin for a, b in intervals)]
+    cand = filler_candidates(pool_t, evid_t, margin, intervals)
     need = n_frames - k
     if len(cand) < need:
         return None
@@ -563,6 +570,52 @@ class VideoMCQ(DatasetSpec):
     def group_of(self, row: Dict[str, Any]) -> str:
         """Leakage key for held-out folds (gate_fit --folds): the video by default."""
         return str(row["video_id"])
+
+    # ---- the diagnostics' view of a row
+    def answer_labels(self, sample: Sample) -> List[str]:
+        """The option letters of the row (its lettered choices)."""
+        return list(OPTIONS[: len(sample.meta["choices"])])
+
+    def unused_fillers(self, sample: Sample, root: Path) -> Tuple[Path, List[int], List[float]]:
+        """(pool dir, the filler candidates of this planted row that it does not show, the pool's frame times)."""
+        pool_name, evid_name = self.frame_dirs()
+        pool_dir = Path(root) / pool_name / sample.meta["video_id"]
+        pool_info = json.loads((pool_dir / "times.json").read_text())
+        evid_t = json.loads((Path(root) / evid_name / sample.qid / "times.json").read_text())["times"]
+        intervals = [tuple(iv) for iv in sample.meta["evidence"]] if sample.meta["protocol"] == "isolated" else ()
+        margin = planted_margin(float(pool_info["duration"]), sample.n_frames)
+        shown = set(sample.frame_paths)
+        unused = [i for i in filler_candidates(pool_info["times"], evid_t, margin, intervals)
+                  if pool_dir / f"frame_{i + 1:04d}.jpg" not in shown]
+        return pool_dir, unused, pool_info["times"]
+
+    def flip_pair(self, sample: Sample, root: Path, rng: random.Random, work_dir: Path, *,
+                  with_control: bool = True) -> Optional[FlipPair]:
+        """An ABLATION pair on a planted (or isolated) row: the flip member shows, in place of one evidence frame,
+        the unused filler candidate nearest to it in time; the control member replaces one filler the same way.
+        No frame is made, so `work_dir` stays empty. The question keeps its published answer (flip_gold): what is
+        read on the flip member is how far that answer's margin drops. None when the row has no unused filler."""
+        if sample.meta.get("protocol") not in ("planted", "isolated") or not sample.evidence:
+            raise ValueError(f"{self.name}: a flip pair needs a planted or isolated row with evidence labels "
+                             f"({sample.qid} is {sample.meta.get('protocol')!r})")
+        fillers = [t for t in range(sample.n_frames) if t not in sample.evidence]
+        pool_dir, unused, pool_t = self.unused_fillers(sample, root)
+        if not unused or not fillers:
+            return None
+        flip_t = int(rng.choice(sorted(sample.evidence)))
+        ctrl_t = int(rng.choice(fillers))
+
+        def with_filler_at(t: int) -> Tuple[Path, ...]:
+            shown_at = float(sample.meta["times"][t])
+            nearest = min(unused, key=lambda i: (abs(pool_t[i] - shown_at), i))
+            paths = list(sample.frame_paths)
+            paths[t] = pool_dir / f"frame_{nearest + 1:04d}.jpg"
+            return tuple(paths)
+
+        return FlipPair(kind="ablate", flip_t=flip_t, ctrl_t=ctrl_t, flip_gold=sample.answer,
+                        base_frames=sample.frame_paths, flip_frames=with_filler_at(flip_t),
+                        ctrl_frames=with_filler_at(ctrl_t) if with_control else (),
+                        base_evidence=sample.evidence, flip_evidence=sample.evidence - {flip_t})
 
     def _sample(self, row: Dict[str, Any], paths: Tuple[Path, ...], ev: Optional[FrozenSet[int]],
                 extra: Dict[str, Any]) -> Sample:

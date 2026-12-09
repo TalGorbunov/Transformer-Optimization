@@ -6,11 +6,15 @@ runs are made small and repeatable).
 
 Scenarios: the photograph under its four arms (plain, qfirst, fenced, gated) on MMReD fixture rows, with and without
 --k-list / --no-block-csv, and under plain / gated on the synthetic VNBench-shaped tree; the flip probe on its three
-qtypes (steps_in_room, char_at_frame, n_char_at_frame) under all four arms with the replay / ctrl / perm controls,
-and on --gold-set / --max-gold rows. The flip probe renders its members with the official renderer, so its root
-holds the official renders of those qtypes (its canary line in report.txt counts them equal).
+legacy qtypes (steps_in_room, char_at_frame, n_char_at_frame) under all four arms with the replay / ctrl / perm
+controls, and on --gold-set / --max-gold rows; since restructure step R11 also on MMReD's generic pairs
+(first_app, who_spend, rooms_visited) and on the video ablation pairs of the synthetic VNBench-shaped tree.
+The flip probe renders its MMReD members with the official renderer, so its root holds the official renders of the
+legacy qtypes (its canary line in report.txt counts them equal; the generic qtypes' stored frames are noise).
 
-pairs.csv of the flip probe is the R11 contract: the three legacy qtypes must come out rng-identical.
+pairs.csv of the flip probe is the R11 contract: the three legacy qtypes must come out rng-identical, and they
+did (hahn_all_arms / hahn_gold_set / hahn_max_gold kept every byte of pairs.csv, logits.csv, controls.csv and
+report.txt across R11; only their config.json gained the data / backbone flags).
 
 Run: python tests/test_probe_golden.py        (GOLDEN_UPDATE=1 rewrites the goldens)
 """
@@ -33,6 +37,7 @@ from experiments import probe_attention, probe_hahn  # noqa: E402
 PHOTO_FILES = ("config.json", "mass.csv", "block_mass.csv", "samples.csv", "auc.json", "report.txt")
 HAHN_FILES = ("config.json", "pairs.csv", "logits.csv", "controls.csv", "report.txt")
 FLIP_QTYPES = ("steps_in_room", "char_at_frame", "n_char_at_frame")
+GENERIC_QTYPES = ("first_app", "who_spend", "rooms_visited")     # no protocol of their own: the generic pair
 RENDERED_ROOT = "mmred_rendered"      # MMReD fixture root with the official renders of FLIP_QTYPES
 MMRED_ROWS = ("--config", "seq_len_8")
 PLANTED_ROWS = ("--dataset", "vnbench", "--protocol", "planted", "--n-frames", "8")
@@ -73,6 +78,12 @@ SCENARIOS: Tuple[Scenario, ...] = (
     Scenario("hahn_max_gold", probe_hahn.main, HAHN_FILES, RENDERED_ROOT,
              MMRED_ROWS + ("--qtypes", "steps_in_room", "--max-gold", "2", "--limit", "2", "--controls", "0",
                            "--arms", "gated", "--hs-layers", "3", "--seed", "1")),
+    Scenario("hahn_generic", probe_hahn.main, HAHN_FILES, RENDERED_ROOT,
+             MMRED_ROWS + ("--qtypes",) + GENERIC_QTYPES + ("--limit", "1", "--controls", "1", "--arms", "plain",
+                                                            "qfirst", "fenced", "gated", "--hs-layers", "2")),
+    Scenario("hahn_video_ablate", probe_hahn.main, HAHN_FILES, "vnbench",
+             PLANTED_ROWS + ("--limit", "1", "--controls", "1", "--arms", "plain", "fenced", "gated",
+                             "--hs-layers", "1", "3")),
 )
 
 

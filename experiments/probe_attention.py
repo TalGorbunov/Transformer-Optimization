@@ -19,8 +19,10 @@ Arms: plain (paper layout, images then question, plain causal), qfirst (question
 causal), fenced (question-first + fence + posreset), gated (fenced + oracle gate on the evidence
 frames). The sharpening knobs of the D3 cells run only from legacy/v2. Evidence labels come from the
 dataset (MMReD: core.mmred.evidence_frames; video: the protocol's labels), never from the model;
-rows without labels are skipped. --k-list fills --limit rows per stratum: the gold count on MMReD
-count qtypes, the needle count k on video rows.
+rows without labels are skipped. --k-list fills --limit rows per stratum: the gold on MMReD's numeric
+qtypes, the needle count k on video rows (the dataset's `stratum`). The answer row, the answer vocabulary
+and the default qtypes are the dataset's too (core.data.DatasetSpec.answer_prefix / answer_labels /
+probe_qtypes), so the script names no dataset.
 
 Anchor: VNBench planted, plain, L20 needle mass 0.030 -> 0.005 (N = 8 -> 128), filler 0.032 -> 0.091, prompt + sink
 0.90-0.94 (job 177467, s5_photo/SHARE_LAW.md e^s = 1.94); gated fence filler mass 0 (177538).
@@ -42,12 +44,10 @@ import json
 import sys
 import time
 from collections import defaultdict
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
-import torch
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
@@ -57,39 +57,15 @@ from core.attention import AttentionRows  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.backbones.runtime import get_layers  # noqa: E402
 from core.data import stratified_order  # noqa: E402
-from core.mmred import NUMERIC_QTYPES, evidence_frames, frames, load_split, recompute_answer, states  # noqa: E402
-from core.mmred import stratified_order as mmred_stratified_order  # noqa: E402
-from core.method import dense_forward, letter_readout, make_reader, option_letters  # noqa: E402
-from core.prompt import build_messages  # noqa: E402
+from core.method import dense_forward, make_reader  # noqa: E402
 from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, job_tag,  # noqa: E402
-                                 load_model, new_run_dir, resolve_backbone, resolve_data, write_config)
-from experiments._diag_common import (ANSWER_PREFIX, answer_vocab, block_masses, gold_index,  # noqa: E402
-                                      margin_of, rank_auc)
+                                 load_model, new_run_dir, resolve_backbone, resolve_data, rows_per_stratum,
+                                 write_config)
+from experiments._diag_common import (ProbeItem, block_masses, encode_item, margin_of, probe_item,  # noqa: E402
+                                      rank_auc)
 
 ARMS = ("plain", "qfirst", "fenced", "gated")
-MMRED_DEFAULT_QTYPES = ("steps_in_room",)   # the D2/D3 default cell
 HeadKey = Tuple[int, int]                   # (decoder module, head)
-
-
-@dataclass(frozen=True)
-class PhotoItem:
-    """One row to photograph: its frames and prompt, the evidence labels, and the first-token answer vocabulary
-    (labels with their token ids; gold_index None = no margin row, e.g. MMReD counts >= 10)."""
-    qid: str
-    qtype: str
-    frames: List[Any]
-    question: str
-    evidence: FrozenSet[int]
-    gold: str
-    labels: List[str]
-    vocab_ids: List[int]
-    gold_index: Optional[int]
-    system_prompt: Optional[str]
-    prefix_ids: List[int]
-
-    @property
-    def k(self) -> int:
-        return len(self.evidence)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -110,89 +86,24 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
-def mmred_items(args: argparse.Namespace, data: DataSelection, tokenizer: Any,
-                totals: Dict[str, int]) -> Iterator[PhotoItem]:
-    """The D2/D3 rows: per qtype, the class-interleaved order, gold recomputed from the states (mismatches
-    skipped), --k-list = gold strata on count qtypes, the paper's system turn, the teacher-forced JSON prefix."""
-    prefix_ids = list(tokenizer(ANSWER_PREFIX, add_special_tokens=False).input_ids)
-    spec, data_root = data.spec, data.data_root
-    config, split = data.split_name.rsplit("_", 1)             # "seq_len_8_test" -> ("seq_len_8", "test")
-    for qtype in args.qtypes:
-        rows = mmred_stratified_order(load_split(config, split, data_root, [qtype]), args.seed)
-        labels, vocab_ids = answer_vocab(qtype, tokenizer)
-        need: Optional[Dict[int, int]] = None
-        if args.k_list and qtype in NUMERIC_QTYPES:
-            need = {k: args.limit for k in args.k_list}
-        n_done = 0
-        for row in rows:
-            if need is None and n_done >= args.limit:
-                break
-            if need is not None and all(v <= 0 for v in need.values()):
-                break
-            question, gold = row["question"], str(row["answer"])
-            st = states(row)
-            if recompute_answer(qtype, question, st) != gold:
-                totals["gold_mismatch"] += 1
-                continue
-            if need is not None and need.get(int(gold), 0) <= 0:
-                continue
-            evid = evidence_frames(qtype, question, st)
-            if evid is None:
-                totals["no_evidence_rule"] += 1
-                continue
-            yield PhotoItem(row["qid"], qtype, frames(row, data_root), question, frozenset(evid), gold, labels,
-                            vocab_ids, gold_index(qtype, gold, labels), spec.system_prompt, prefix_ids)
-            if need is not None:
-                need[int(gold)] -= 1
-            n_done += 1
-        totals[f"samples_{qtype}"] = n_done
-
-
-def video_items(args: argparse.Namespace, data: DataSelection, tokenizer: Any,
-                totals: Dict[str, int]) -> Iterator[PhotoItem]:
-    """The video rows: per qtype, the spec's stratified order, the protocol's evidence labels (rows without
-    them skipped), --k-list = needle-count strata; the official MCQ prompt, the letters as answer vocabulary."""
+def photo_items(args: argparse.Namespace, data: DataSelection, tokenizer: Any,
+                totals: Dict[str, int]) -> Iterator[ProbeItem]:
+    """The rows to photograph: per qtype, the dataset's class-interleaved order, --limit rows or --limit per
+    --k-list stratum (experiments._common.rows_per_stratum: rows whose recomputed gold differs or that carry no
+    evidence labels are counted in `totals` and left out), each as a ProbeItem (the dataset's own prompt, answer
+    prefix and answer vocabulary)."""
     spec = data.spec
     samples = spec.load(data.data_root, data.split_name, args.qtypes)
-    ids_by_letter = letter_readout(tokenizer).ids_by_letter
     for qtype in args.qtypes:
         rows = stratified_order([s for s in samples if s.qtype == qtype], args.seed, key=spec.stratify_key)
-        need: Optional[Dict[int, int]] = {k: args.limit for k in args.k_list} if args.k_list else None
         n_done = 0
-        for sample in rows:
-            if need is None and n_done >= args.limit:
-                break
-            if need is not None and all(v <= 0 for v in need.values()):
-                break
-            if sample.evidence is None:
-                totals["no_evidence_label"] += 1
-                continue
-            if need is not None and need.get(len(sample.evidence), 0) <= 0:
-                continue
-            letters = option_letters(sample)
-            vocab_ids = [ids_by_letter[letter][0] for letter in letters]       # one id per label: the bare letter
-            gold_at = letters.index(sample.answer) if sample.answer in letters else None
-            yield PhotoItem(sample.qid, qtype, spec.frames(sample), spec.question_text(sample), sample.evidence,
-                            sample.answer, list(letters), vocab_ids, gold_at, spec.system_prompt, [])
-            if need is not None:
-                need[len(sample.evidence)] -= 1
+        for sample in rows_per_stratum(rows, spec, args.k_list, args.limit, totals):
+            yield probe_item(spec, sample, tokenizer)
             n_done += 1
         totals[f"samples_{qtype}"] = n_done
 
 
-def encode_item(item: PhotoItem, bspec: Any, processor: Any, layout: str, device: Any) -> Dict[str, Any]:
-    """The item's prompt through the backbone's template (core.prompt.build_messages + core.backbones.encode), plus
-    the teacher-forced prefix when the item has one; the last position's next token is the answer's first."""
-    messages = build_messages(item.frames, item.question, layout=layout, system_prompt=item.system_prompt)
-    enc = bb.encode(bspec, processor, messages, device)
-    if item.prefix_ids:
-        prefix = torch.tensor([list(item.prefix_ids)], dtype=enc["input_ids"].dtype, device=enc["input_ids"].device)
-        enc["input_ids"] = torch.cat([enc["input_ids"], prefix], dim=1)
-        enc["attention_mask"] = torch.ones_like(enc["input_ids"])
-    return enc
-
-
-def write_masses(item: PhotoItem, rows: AttentionRows, blocks: Sequence[Tuple[int, int]], mass_writer: Any,
+def write_masses(item: ProbeItem, rows: AttentionRows, blocks: Sequence[Tuple[int, int]], mass_writer: Any,
                  block_writer: Optional[Any], auc_pos: Dict[HeadKey, List[float]],
                  auc_neg: Dict[HeadKey, List[float]]) -> None:
     """One photographed row: per layer and head, the answer row's mass on evidence frames, on the other frames and
@@ -221,8 +132,7 @@ def main() -> int:
     bspec = resolve_backbone(args)
     data = resolve_data(args)
     spec, rows_name = data.spec, data.split_name
-    is_mmred = spec.name == "mmred"                 # until the specs carry the answer-row locus (restructure R11)
-    args.qtypes = args.qtypes or (list(MMRED_DEFAULT_QTYPES) if is_mmred else list(spec.qtypes))
+    args.qtypes = args.qtypes or list(spec.probe_qtypes or spec.qtypes)
     out = new_run_dir(args.output, job_tag())
     write_config(out, {**vars(args), "cond": "base", "rows": rows_name, "backbone": bspec.name,
                        "model_id": bspec.model_id})
@@ -249,7 +159,7 @@ def main() -> int:
     totals: Dict[str, int] = defaultdict(int)
     t0 = time.time()
 
-    items = mmred_items(args, data, tok, totals) if is_mmred else video_items(args, data, tok, totals)
+    items = photo_items(args, data, tok, totals)
     rows = AttentionRows(layers, args.layers, backbone=bspec.name)   # row -1: the answer row is the last position
     with rows:
         for item in items:

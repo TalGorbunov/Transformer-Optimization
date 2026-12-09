@@ -26,6 +26,35 @@ from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tup
 from PIL import Image
 
 
+FLIP_KINDS = ("evid", "needle", "generic", "ablate")
+
+
+@dataclass(frozen=True)
+class FlipPair:
+    """One sample in three versions that differ in single frames (experiments/probe_hahn.py measures what one
+    frame does to the answer row):
+
+      base  the sample as published
+      flip  frame `flip_t` changed so that the answer changes (kind evid: a filler frame becomes evidence of a
+            count; needle: the one asked frame is edited; generic: any single-frame edit that moves the gold), or
+            so that an evidence frame is gone (kind ablate: it is replaced by a filler; the question keeps its
+            published answer, which the member no longer shows)
+      ctrl  frame `ctrl_t` changed so that the answer stays (ctrl_frames is empty when it was not asked for)
+
+    flip_gold is the answer whose margin is read on the flip member: the new gold, or under ablation the published
+    gold (the reading is its margin drop). base_evidence / flip_evidence are each member's oracle gate; None =
+    the dataset has no evidence rule for this row (the gated arm skips it)."""
+    kind: str
+    flip_t: int
+    ctrl_t: int
+    flip_gold: str
+    base_frames: Tuple[Path, ...]
+    flip_frames: Tuple[Path, ...]
+    ctrl_frames: Tuple[Path, ...]
+    base_evidence: Optional[FrozenSet[int]]
+    flip_evidence: Optional[FrozenSet[int]]
+
+
 @dataclass(frozen=True)
 class Sample:
     qid: str
@@ -54,6 +83,9 @@ class DatasetSpec(ABC):
     supports_counterfactual: bool = False  # probe_hahn re-renders edited frames: MMReD only
     system_prompt: str = ""
     frame_set: Optional[str] = None        # which stored frames the loader reads; None = the dataset has one set
+    answer_prefix: str = ""                # assistant text before the answer's first token ("" = the answer opens
+                                           # the turn); the probes teacher-force it to reach the answer row
+    probe_qtypes: Sequence[str] = ()       # the diagnostics' default cell; empty = every qtype
 
     # ---- splits + loading
     @abstractmethod
@@ -161,6 +193,23 @@ class DatasetSpec(ABC):
     def stratify_key(self, sample: Sample) -> str:
         """Class key for stratified_order (default: the answer)."""
         return sample.answer
+
+    # ---- the diagnostics' view of a row (experiments/probe_attention.py, probe_hahn.py)
+    def answer_labels(self, sample: Sample) -> List[str]:
+        """The closed set of answers this row can take, each identified by its first token at the answer row
+        (the vocabulary a first-token margin is read over)."""
+        raise ValueError(f"{self.name}: no closed answer vocabulary for qtype {sample.qtype!r}")
+
+    def stratum(self, sample: Sample) -> Optional[int]:
+        """The row's stratum for a --k-list / --gold-set quota: by default its number of evidence frames
+        (None = unlabelled, or the dataset has no strata for this qtype)."""
+        return None if sample.evidence is None else len(sample.evidence)
+
+    def flip_pair(self, sample: Sample, root: Path, rng: random.Random, work_dir: Path, *,
+                  with_control: bool = True) -> Optional[FlipPair]:
+        """The sample as a FlipPair, or None when this row admits no single-frame flip. `rng` chooses the edit;
+        frames a dataset has to make (MMReD renders its edited sequences) go under `work_dir`."""
+        raise ValueError(f"{self.name} has no flip protocol")
 
     def report_extras(self, samples: Sequence[Sample], preds: Sequence[Optional[str]]
                       ) -> Dict[str, Tuple[float, int]]:

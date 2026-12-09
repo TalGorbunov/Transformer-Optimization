@@ -53,7 +53,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R8 | green | `19c6e5a` | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
 | R9 | green | `852aa3b` | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
 | R10 | green (labelled behaviour change; GPU rule restated on the direct check, Tal's option 2) | `1c1113d` | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 of the legacy reading at L12 / 16 / 20 / 24; L27 h7, h9 differ by up to 2e-2. Direct check 345797 (same 180 rows, four readings in one forward): against the sdpa kernel's own masses, `core.attention` is within 1.3e-4 on all 50,400 deciding values and is the closer reading on 125 of 125 flagged values (median \|b - k\| 8.9e-06, median \|a - k\| 3.3e-03): the legacy float32 re-rotation was the reading that was off |
-| R11 | pending | | |
+| R11 | green (labelled behaviour change: new probe cells; the legacy cells are byte-equal) | `R11HASH` | one job, 345859 (n309), on the final draft bytes. GPU A/B (`legacy/v3` vs the draft, MMReD seq 8, three legacy types, 30 pairs, four arms, 12 with controls): `pairs.csv` 1,620 rows, `logits.csv` 504, `controls.csv` 1,512, all IDENTICAL byte for byte. CPU suite 21/21 after `GOLDEN_UPDATE=1` for `test_probe_golden`; golden diff = the three legacy hahn `config.json` (new flag keys, same values) + two new scenario dirs (`hahn_generic`, `hahn_video_ablate`); no csv of a legacy scenario changed |
 | R12 | pending | | |
 | R13 | pending | | |
 | R14 | pending | | |
@@ -558,3 +558,19 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   the same node (the goldens' CPU family), first `GOLDEN_UPDATE=1` for `test_probe_golden`, then the whole CPU suite
   of the draft. Green = PARITY IDENTICAL (or medians inside the replay floor), suite 21/21, and the golden diff
   against the working tree = the three legacy hahn `config.json` + the two new scenario dirs, nothing else.
+
+### 2026-12-09 11:55 R11 — GREEN (job 345859); committed
+- **Job 345859** `r11_final` COMPLETED 0:46:21 on n309.
+  GPU A/B `outputs/restructure/parity_hahn/20261209_110609_345859/PARITY.md`: IDENTICAL (pairs 1,620 rows, logits
+  504, controls 1,512). Side task: golden regeneration 1/1, then TESTS PASSED 21/21.
+- Golden diff against the tree before R11: `hahn_all_arms`, `hahn_gold_set`, `hahn_max_gold` `config.json` (the
+  shared data / backbone / row flags now appear as keys; `seed`, `model`, `cond` keep their values) and the new
+  dirs `hahn_generic`, `hahn_video_ablate`. No pairs / logits / controls / report file of a legacy scenario moved.
+- What R11 is: the flip pair and the answer row are the dataset's (`DatasetSpec.flip_pair`, `answer_labels`,
+  `answer_prefix`, `stratum`); `probe_hahn.py` and `probe_attention.py` no longer ask "is this MMReD". New
+  cells this opens: generic single-move flips on the other MMReD types (not the strict-argmax types, which have no
+  single-move flip) and frame-ablation pairs on the planted video datasets.
+- Applied as the change set r10 -> r11 (10 source files, 3 test files, the goldens); the Part B files in the tree
+  are untouched. M1–M4 are unblocked (R10 + R11 green).
+- The whole suite on the tree as committed (R11 + Part B + the constrained readout that follows) runs as a side
+  task of the next GPU job.

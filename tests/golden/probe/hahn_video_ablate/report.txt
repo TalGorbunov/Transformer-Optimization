@@ -1,0 +1,86 @@
+=== HAHN PROBE (official rows; planted_N8_test; qtypes=['ret_insert1', 'ret_insert2', 'ret_edit1', 'ord_insert1', 'ord_insert2', 'ord_edit1', 'cnt_insert1', 'cnt_edit1', 'cnt_edit2']; arms=['plain', 'fenced', 'gated']; hs_layers=[1, 3]; pairs=3; too_long=0) ===
+[ret_insert1] pairs 0 skip 0 gold-hist 
+[ret_insert2] pairs 0 skip 0 gold-hist 
+[ret_edit1] pairs 1 skip 0 gold-hist A:1
+[ord_insert1] pairs 0 skip 0 gold-hist 
+[ord_insert2] pairs 0 skip 0 gold-hist 
+[ord_edit1] pairs 1 skip 0 gold-hist B:1
+[cnt_insert1] pairs 0 skip 0 gold-hist 
+[cnt_edit1] pairs 1 skip 0 gold-hist C:1
+[cnt_edit2] pairs 0 skip 0 gold-hist 
+[render canary] base frames pixel-identical to stored renders: 0/0
+  cnt_edit1        fenced  L 1 final   median dnorm 0.004608  (iqr 0.004608-0.004608, n=1)
+  cnt_edit1        fenced  L 1 slot_t  median dnorm 0.01287  (iqr 0.01287-0.01287, n=1)
+  cnt_edit1        fenced  L 3 final   median dnorm 0.009027  (iqr 0.009027-0.009027, n=1)
+  cnt_edit1        fenced  L 3 slot_t  median dnorm 0.02523  (iqr 0.02523-0.02523, n=1)
+  cnt_edit1        gated   L 1 final   median dnorm 0.01501  (iqr 0.01501-0.01501, n=1)
+  cnt_edit1        gated   L 1 slot_t  median dnorm 0.01287  (iqr 0.01287-0.01287, n=1)
+  cnt_edit1        gated   L 3 final   median dnorm 0.02253  (iqr 0.02253-0.02253, n=1)
+  cnt_edit1        gated   L 3 slot_t  median dnorm 0.02523  (iqr 0.02523-0.02523, n=1)
+  cnt_edit1        plain   L 1 final   median dnorm 0.004646  (iqr 0.004646-0.004646, n=1)
+  cnt_edit1        plain   L 3 final   median dnorm 0.01495  (iqr 0.01495-0.01495, n=1)
+  ord_edit1        fenced  L 1 final   median dnorm 0.005208  (iqr 0.005208-0.005208, n=1)
+  ord_edit1        fenced  L 1 slot_t  median dnorm 0.01506  (iqr 0.01506-0.01506, n=1)
+  ord_edit1        fenced  L 3 final   median dnorm 0.00937  (iqr 0.00937-0.00937, n=1)
+  ord_edit1        fenced  L 3 slot_t  median dnorm 0.02809  (iqr 0.02809-0.02809, n=1)
+  ord_edit1        gated   L 1 final   median dnorm 0.009261  (iqr 0.009261-0.009261, n=1)
+  ord_edit1        gated   L 1 slot_t  median dnorm 0.01506  (iqr 0.01506-0.01506, n=1)
+  ord_edit1        gated   L 3 final   median dnorm 0.01533  (iqr 0.01533-0.01533, n=1)
+  ord_edit1        gated   L 3 slot_t  median dnorm 0.02809  (iqr 0.02809-0.02809, n=1)
+  ord_edit1        plain   L 1 final   median dnorm 0.005198  (iqr 0.005198-0.005198, n=1)
+  ord_edit1        plain   L 3 final   median dnorm 0.009945  (iqr 0.009945-0.009945, n=1)
+  ret_edit1        fenced  L 1 final   median dnorm 0.006037  (iqr 0.006037-0.006037, n=1)
+  ret_edit1        fenced  L 1 slot_t  median dnorm 0.01689  (iqr 0.01689-0.01689, n=1)
+  ret_edit1        fenced  L 3 final   median dnorm 0.01044  (iqr 0.01044-0.01044, n=1)
+  ret_edit1        fenced  L 3 slot_t  median dnorm 0.02886  (iqr 0.02886-0.02886, n=1)
+  ret_edit1        gated   L 1 final   median dnorm 0.02036  (iqr 0.02036-0.02036, n=1)
+  ret_edit1        gated   L 1 slot_t  median dnorm 0.01689  (iqr 0.01689-0.01689, n=1)
+  ret_edit1        gated   L 3 final   median dnorm 0.03622  (iqr 0.03622-0.03622, n=1)
+  ret_edit1        gated   L 3 slot_t  median dnorm 0.02886  (iqr 0.02886-0.02886, n=1)
+  ret_edit1        plain   L 1 final   median dnorm 0.005996  (iqr 0.005996-0.005996, n=1)
+  ret_edit1        plain   L 3 final   median dnorm 0.02093  (iqr 0.02093-0.02093, n=1)
+  floor cnt_edit1        ctrl   fenced  final   median 0.006297 max 0.007338 n=2
+  floor cnt_edit1        ctrl   fenced  slot_t  median 0 max 0 n=2
+  floor cnt_edit1        ctrl   gated   final   median 0 max 0 n=2
+  floor cnt_edit1        ctrl   gated   slot_t  median 0 max 0 n=2
+  floor cnt_edit1        ctrl   plain   final   median 0.006701 max 0.008149 n=2
+  floor cnt_edit1        perm   fenced  final   median 2.078e-08 max 2.568e-08 n=2
+  floor cnt_edit1        perm   fenced  slot_t  median 0 max 0 n=2
+  floor cnt_edit1        replay fenced  final   median 0 max 0 n=2
+  floor cnt_edit1        replay fenced  slot_t  median 0 max 0 n=2
+  floor cnt_edit1        replay gated   final   median 0 max 0 n=2
+  floor cnt_edit1        replay gated   slot_t  median 0 max 0 n=2
+  floor cnt_edit1        replay plain   final   median 0 max 0 n=2
+  floor ord_edit1        ctrl   fenced  final   median 0.005121 max 0.007161 n=2
+  floor ord_edit1        ctrl   fenced  slot_t  median 0 max 0 n=2
+  floor ord_edit1        ctrl   gated   final   median 0 max 0 n=2
+  floor ord_edit1        ctrl   gated   slot_t  median 0 max 0 n=2
+  floor ord_edit1        ctrl   plain   final   median 0.005341 max 0.007629 n=2
+  floor ord_edit1        perm   fenced  final   median 2.295e-08 max 3.152e-08 n=2
+  floor ord_edit1        perm   fenced  slot_t  median 0 max 0 n=2
+  floor ord_edit1        replay fenced  final   median 0 max 0 n=2
+  floor ord_edit1        replay fenced  slot_t  median 0 max 0 n=2
+  floor ord_edit1        replay gated   final   median 0 max 0 n=2
+  floor ord_edit1        replay gated   slot_t  median 0 max 0 n=2
+  floor ord_edit1        replay plain   final   median 0 max 0 n=2
+  floor ret_edit1        ctrl   fenced  final   median 0.00689 max 0.009169 n=2
+  floor ret_edit1        ctrl   fenced  slot_t  median 0 max 0 n=2
+  floor ret_edit1        ctrl   gated   final   median 0 max 0 n=2
+  floor ret_edit1        ctrl   gated   slot_t  median 0 max 0 n=2
+  floor ret_edit1        ctrl   plain   final   median 0.006958 max 0.009316 n=2
+  floor ret_edit1        perm   fenced  final   median 2.244e-08 max 2.908e-08 n=2
+  floor ret_edit1        perm   fenced  slot_t  median 0 max 0 n=2
+  floor ret_edit1        replay fenced  final   median 0 max 0 n=2
+  floor ret_edit1        replay fenced  slot_t  median 0 max 0 n=2
+  floor ret_edit1        replay gated   final   median 0 max 0 n=2
+  floor ret_edit1        replay gated   slot_t  median 0 max 0 n=2
+  floor ret_edit1        replay plain   final   median 0 max 0 n=2
+  margin cnt_edit1        fenced  median base -0.190  flip-changes-pred 0.00  n=1
+  margin cnt_edit1        gated   median base -0.188  flip-changes-pred 0.00  n=1
+  margin cnt_edit1        plain   median base +0.019  flip-changes-pred 0.00  n=1
+  margin ord_edit1        fenced  median base +0.187  flip-changes-pred 0.00  n=1
+  margin ord_edit1        gated   median base +0.152  flip-changes-pred 0.00  n=1
+  margin ord_edit1        plain   median base -0.192  flip-changes-pred 0.00  n=1
+  margin ret_edit1        fenced  median base -0.154  flip-changes-pred 0.00  n=1
+  margin ret_edit1        gated   median base -0.031  flip-changes-pred 0.00  n=1
+  margin ret_edit1        plain   median base -0.024  flip-changes-pred 0.00  n=1

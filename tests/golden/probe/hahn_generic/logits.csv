@@ -1,0 +1,17 @@
+qid,qtype,n_frames,gold,arm,flip_kind,margin_base,margin_flip,pred_base,pred_flip,dlogit
+0003625,first_app,8,Garden,plain,generic,-0.0353,-0.0784,1,1,0.0013
+0003625,first_app,8,Garden,plain,ctrl,-0.0353,-0.0358,1,1,0.0006
+0003625,first_app,8,Garden,qfirst,generic,-0.0408,-0.0838,1,1,0.0013
+0003625,first_app,8,Garden,qfirst,ctrl,-0.0408,-0.0413,1,1,0.0006
+0003625,first_app,8,Garden,fenced,generic,-0.1669,-0.2345,1,1,0.0008
+0003625,first_app,8,Garden,fenced,ctrl,-0.1669,-0.1668,1,1,0.0002
+0003625,first_app,8,Garden,gated,generic,-0.2144,-0.2337,1,1,0.0055
+0003625,first_app,8,Garden,gated,ctrl,-0.2144,-0.2139,1,1,0.0016
+0004724,rooms_visited,8,3,plain,generic,-0.0440,-0.2157,7,7,0.0002
+0004724,rooms_visited,8,3,plain,ctrl,-0.0440,-0.0440,7,7,0.0005
+0004724,rooms_visited,8,3,qfirst,generic,-0.0470,-0.2168,7,7,0.0002
+0004724,rooms_visited,8,3,qfirst,ctrl,-0.0470,-0.0470,7,7,0.0005
+0004724,rooms_visited,8,3,fenced,generic,-0.1641,-0.2736,7,7,0.0004
+0004724,rooms_visited,8,3,fenced,ctrl,-0.1641,-0.1642,7,7,0.0006
+0004724,rooms_visited,8,3,gated,generic,-0.1641,-0.2736,7,7,0.0004
+0004724,rooms_visited,8,3,gated,ctrl,-0.1641,-0.1642,7,7,0.0006

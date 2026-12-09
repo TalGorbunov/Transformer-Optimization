@@ -35,6 +35,8 @@ SYSTEM_PROMPT = (
 )
 
 LAYOUTS = ("paper", "question-first", "replica")
+ANSWER_PREFIX = '{ "answer": "'      # the assistant text before the answer's value; a probe teacher-forces it so that
+                                     # the next token is the answer's first token
 
 
 @dataclass(frozen=True)
@@ -85,7 +87,7 @@ def build_messages(frames: Sequence[Any], question: str, layout: str = "question
 def answer_target(answer: str) -> str:
     """The assistant text that carries a gold answer in the paper's output format: '{ "answer": "<answer>" }'
     (the MMReD dataset spec's gold text; the value is always quoted, as in the SYSTEM_PROMPT's own examples)."""
-    return '{ "answer": "' + str(answer) + '" }'
+    return ANSWER_PREFIX + str(answer) + '" }'
 
 
 # Upstream parse_answers.py builds these from mmred.const at import time; people include NOBODY.
