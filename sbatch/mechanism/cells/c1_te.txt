@@ -1,0 +1,16 @@
+# MECHANISM C1, the T and E rows (Qwen-7B, every row): T = the question alone (--no-frames), E = only the evidence
+# units in the official layout (--unit frame; VNBench at --res lo = the 151,200 px bound of every other VNBench
+# cell). Neither depends on N on VNBench (1,350 rows; anchors T 0.250, E 0.880, jobs 175208 / 175209); on MMReD
+# they are per split (seq 8 anchor T 0.189).
+# Submit: sbatch/mechanism/chain.sbatch with MMRED_SPLITS="seq_len_8_test seq_len_64_test".
+C=$OUT_BASE/c1
+VN=--dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test --frame-set native \
+   --max-new-tokens 8 --arm plain
+MM=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --arm plain
+
+experiments/evaluate.py $VN --protocol planted --n-frames 16 --no-frames --output $C/vnbench/T
+experiments/evaluate.py $VN --unit frame --res lo --output $C/vnbench/E
+experiments/evaluate.py $MM --config seq_len_8 --no-frames --output $C/mmred_seq8/T
+experiments/evaluate.py $MM --config seq_len_8 --unit frame --output $C/mmred_seq8/E
+experiments/evaluate.py $MM --config seq_len_64 --no-frames --output $C/mmred_seq64/T
+experiments/evaluate.py $MM --config seq_len_64 --unit frame --output $C/mmred_seq64/E

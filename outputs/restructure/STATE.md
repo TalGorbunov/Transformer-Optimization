@@ -366,7 +366,7 @@ passed (344567, n306), `test_method` passed (344746); the probe golden and six u
 - Proof job **345060** `r9_all` (one process, `--exclude=n322`): 17 unit files + the three golden tests.
 - R8's check run **344815** is still pending: the a100 nodes of `cpu-amd` are held for higher-priority partitions.
 
-### 2026-12-09 06:55 R8 — GREEN (behaviour change, labelled)
+### 2026-12-09 06:50 R8 — GREEN (behaviour change, labelled)
 - Check run **344815** (n306, EPYC 7742): `test_evaluate_golden`, `test_capture_golden`, `test_probe_golden` 3/3
   against the goldens that 344814 regenerated. With 344350 + 344813 + 344846 (units 17/17) that closes R8.
   (344813's exit status is FAILED because of the runner crash after `test_prompt` that tooling commit `c92cbc8`
@@ -374,9 +374,32 @@ passed (344567, n306), `test_method` passed (344746); the probe golden and six u
 - Copied `draft/r8` into the working tree (`diff -r` of core/ experiments/ tests/ empty) and committed.
 - Part B: B2, B3, C1, C2 are unblocked from this commit on.
 
-### 2026-12-09 07:10 R9 — GREEN
+### 2026-12-09 06:55 R9 — GREEN
 - **345060** `r9_all` (n306, EPYC 7742, 00:30:30): 20/20 files — the 17 unit files (incl. `test_resume` and the new
   `test_dense_forward_is_the_inline_forward`) and the three golden tests. The capture and probe goldens are R9's
   stated proof: the four masked dense forwards now go through `method.dense_forward` and write the same bytes.
 - Copied `draft/r9` into the working tree (`diff -r` empty) and committed. R1–R9 are green on 2026-12-09: the
   schedule guard (2026-12-15) does not fire.
+
+### 2026-12-09 07:12 R10 — drafted (`outputs/restructure/draft/r10`); BEHAVIOUR CHANGE (labelled); proofs queued
+What changes for a user of the scripts:
+- `probe_attention.py` reads each answer row's attention weights through `core/attention.py::AttentionRows` (the
+  tensors the sdpa kernel itself receives: rotary-embedded q · k × scaling + the mask the layer got) instead of
+  `QKCapture` + `row_attention` (q_proj / k_proj hooks + Qwen's M-RoPE re-applied in float32). The Qwen-only
+  refusal is gone: the photograph runs on every backbone whose decoder reaches the sdpa registry entry (InternVL3.5,
+  Gemma 3; pinned on tiny models by `tests/test_attention.py`). On Qwen the masses move by the bf16 rounding of the
+  rotated projections (expected ~1e-3 and below; the stop rule is a per-head mass differing by more than 2e-3).
+- Deleted: `experiments/_diag_common.py::QKCapture / row_attention / attention_dims` (a frozen copy stays in
+  `tests/test_attention.py` as the parity reference, and in `legacy/v3`), and the R5 shim `core/model.py`:
+  `probe_hahn.py` loads through `bb.load_runtime(spec)` and takes its ids from `bb.special_ids(spec, ...)`;
+  `tests/test_model.py` and `tests/test_backbones.py` read the default backbone's ids from the spec.
+- In `probe_attention.main` the per-layer block that was touched moved into `write_masses`; the capture is a
+  `with AttentionRows(...)` block (the registry entry is restored on any exit). No csv column changes.
+Proofs:
+- CPU **345452** `r10_all` (one process, `--exclude=n322`, tree = `draft/r10`): the 17 unit files (`test_attention`:
+  AttentionRows vs the frozen legacy recomputation to 1e-5 on tiny Qwen, vs eager `output_attentions` on tiny
+  Qwen / InternVL / Gemma) + the three golden tests. The six photograph goldens are the open question: if a
+  `mass.csv` moves in its sixth decimal they are regenerated and the numeric difference is reported.
+- GPU A/B **345454** `r10_parity` (new `sbatch/parity_attention.sbatch` + `sbatch/lib/attention_diff.py`; a100,
+  `12h_4g`, 03:00:00): `legacy/v3` vs `draft/r10`, VNBench planted N=64, plain, 20 rows per task (180 rows),
+  one job, one GPU; `samples.csv` must be equal row for row and every per-head mass within 2e-3.

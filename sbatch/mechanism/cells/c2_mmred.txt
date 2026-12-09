@@ -1,0 +1,11 @@
+# MECHANISM C2, MMReD seq_len_$N test (64), Qwen-7B, all 1,200 rows: the oracle kept frames read at three other
+# position layouts (see cells/c2_vnbench.txt; the packed + adjacent corner is cells/c1_mmred.txt's O).
+# Submit: sbatch/mechanism/chain.sbatch with N=64 and MMRED_SPLITS=seq_len_64_test.
+C=$OUT_BASE/c2/mmred_seq$N
+READ=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --config seq_len_$N \
+   --max-seq-tokens 60000 --arm plain --two-pass \
+   --kept-from outputs/scaleup/mmred/qwen2.5-vl-7b/s4_method/seq_len_${N}_test/twopass_oracle/*/eval.csv
+
+experiments/evaluate.py $READ --two-pass-positions packed-far-question --output $C/packed-far-question
+experiments/evaluate.py $READ --two-pass-positions spread-adjacent-question --output $C/spread-adjacent-question
+experiments/evaluate.py $READ --two-pass-positions original --output $C/original

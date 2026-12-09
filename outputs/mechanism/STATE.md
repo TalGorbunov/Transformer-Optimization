@@ -73,7 +73,7 @@ and report) or `inconclusive` (with the reason).
   loads through `legacy/v2/experiments/evaluate.py --adapter … --arm plain`, 20 rows, parse_fail 0, 8/20 = 0.400
   (an 80-row adapter; the number means nothing, the pipeline works). The full evaluation waits for the adapters.
 
-### 2026-12-09 07:40 R8 + R9 committed (`19c6e5a`, `852aa3b`): B2, B3, C1, C2 unblocked; S0 (readers) submitted
+### 2026-12-09 07:00 R8 + R9 committed (`19c6e5a`, `852aa3b`): B2, B3, C1, C2 unblocked; S0 (readers) submitted
 - **How the unblocked cells run** (decided here, from the stored runs' configs and the cost of a python start):
   - One python process per job: `sbatch/mechanism/chain.sbatch` + `sbatch/lib/run_chain.py` run the commands of a
     cell file (`sbatch/mechanism/cells/<cell>.txt`) one after another. A python start costs 5–16 min on the loaded
@@ -91,3 +91,47 @@ and report) or `inconclusive` (with the reason).
 - **S0 readers** (`cells/s0_readers.txt`, 17 commands, Qwen-7B): P, T, E, in-scan gated two-pass, `gate_capture
   --fast --hs-layers 20`, `--kept-from` in the four position modes (VNBench N=64, MMReD seq8 / seq64); run dirs
   under `outputs/_scratch/mechanism_s0/readers/`. Job id below.
+- **Job 345419** `s0_readers` (`-p a100-public,l40s-public,l40s-shared,rtx6k-shared --exclude=n317 --qos=2h_2g
+  --time=02:00:00`; started 06:59 on n308, A100). Code = commit `b5d6f69`.
+- **Job 345420** `s0_b3` (`cells/s0_b3.txt`, Qwen2.5-VL-32B plain: VNBench N=8 / 64 / 128, MMReD seq 8 / 32 / 64 /
+  128, 2–12 rows each; `-p l40s-public,l40s-shared,h200-shared,a100-public --qos=2h_2g --time=02:00:00 --mem=64G`):
+  does the 32B load through the root `evaluate.py`, seconds per row, and which N fit the card. Run dirs under
+  `outputs/_scratch/mechanism_s0/b3/`. Started 07:00 on n308 (an A100, 40 GB: the long prompts of the probe may not fit it).
+
+### 2026-12-09 07:07 C1 — gate fits submitted (CPU); selector code written, its test queued
+- New code (untracked until its test is green, so the smokes above run on a clean tree):
+  `experiments/select_frames.py` (`gate`: `core.method.LinearGate` applied to a `gate_capture` run, one gate or a
+  fold directory; `siglip`: SigLIP image–text cosine top-k, k = `evidence` / 4 / 8, text through the checkpoint's own
+  `tokenizer.json` because `sentencepiece` is not installed and nothing is installed in this campaign),
+  `experiments/gate_folds.py` (group folds, the rule of `gate_fit.py --folds`), `experiments/_gate_common.py`,
+  `tests/test_select_frames.py`. **Job 345439** `pb_select_test` (cpu-amd) runs the test.
+- `sbatch/lib/run_chain.py` gained file patterns (a command can name the run dir an earlier command made) and a
+  `.chain_done` marker per finished command (a resubmitted cell runs what is left).
+- **C1 design** (the brief's "gate_fit 5-fold by group × 3 fold seeds", made concrete):
+  - VNBench: gates are fitted on the stored planted N=16 capture
+    (`outputs/scaleup/vnbench/qwen2.5-vl-7b/s2_gate/native_mp151200/planted_N16/fenced_qfirst/20261011_100157_175646`,
+    1,350 rows, 150 haystacks), 5 folds by haystack × seeds 0, 1, 2 = 15 gates; a test row at N=64 / 128 is read
+    behind the gate that never saw its haystack. One G run per seed covers every row.
+  - MMReD: the gate trains on the seq_len_16 TRAIN capture (`outputs/diag/gate/N16_train/fenced_qfirst/20261014_232234_182110`,
+    1,200 questions) and is read on the test split, so no test row needs holding out; each seed's gate is fitted on
+    a random 4/5 of the training questions (fold 0 of that seed's deal). Three gates = the spread of the fit.
+  - Each cell also gets the stored gates through the same route as an anchor (VNBench `gate_L20_fit{A,B}` on the
+    other half's rows; MMReD `gate_L20_seq16train`): stored G 0.866 (N=64) and 0.562 (seq 8).
+- **Jobs 345441** `c1_gates_vn` (15 gates -> `outputs/mechanism/c1/gates/vnbench/seed{0,1,2}/`) and **345442 / 345443 /
+  345444** `c1_gates_mm{0,1,2}` (one gate each -> `outputs/mechanism/c1/gates/mmred/seed{0,1,2}/fold0.npz`), cpu-amd
+  `4h_0g`, 4 cores, 16G.
+
+### 2026-12-09 07:22 S0 (32B) — GREEN (job 345420, n308, A100 40 GB, 00:19:50); B3 full cell submitted
+- `cells/s0_b3.txt`: 7/7 commands ran. The 32B loads through the root `evaluate.py` (first command 772 s including
+  imports and the load; the six after it 30–75 s each on the reused model), no parse failure, and every probe fits
+  the 40 GB card, including MMReD seq_len_128 (41,875 tokens: the brief's "may not fit" does not apply).
+  Seconds per row, from the command times: VNBench N=64 about 9, N=128 about 17; MMReD seq 8 / 32 / 64 / 128 about
+  3.5 / 8 / 15 / 33. The accuracies of 2–12 rows mean nothing. Run dirs `outputs/_scratch/mechanism_s0/b3/`.
+- **B3 full cell** (plain arm, VNBench 50 rows per task = 450 per N, MMReD 20 rows per type = 480 per N; about
+  13 GPU-h): `-p a100-public,l40s-public,l40s-shared,h200-shared --mem=64G`, code = this commit's parent chain (`git_sha` in each config.json).
+  - **Job 345474** `b3_vnbench` (`cells/b3_vnbench.txt`, N = 8, 16, 32, 64, 128; `12h_4g`, 07:00:00) ->
+    `outputs/mechanism/b3/vnbench/planted_N<N>/`
+  - **Job 345475** `b3_mmred_short` (`cells/b3_mmred_short.txt`, seq 8, 16, 32, 64; `12h_4g`, 06:30:00) ->
+    `outputs/mechanism/b3/mmred/seq_len_<N>/`
+  - **Job 345476** `b3_mmred_128` (`cells/b3_mmred_128.txt`; `24h_1g`, 07:00:00) -> `outputs/mechanism/b3/mmred/seq_len_128/`
+  Band: the 32B also falls with N. Changes the claim if: the 32B is flat in N.
