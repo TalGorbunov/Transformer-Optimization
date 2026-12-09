@@ -20,7 +20,7 @@ and report) or `inconclusive` (with the reason).
 | M1 | done | 346246, 346247, 346254 | `outputs/mechanism/m1/` | in band: every type with fillers follows the k/N share form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
 | M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim, reported to Tal 2026-12-09 22:30** |
 | M3 | N = 8..64 done; N = 128 pending on the H200 | 346249, 346250; 346253 | `outputs/mechanism/m3/` | **changes the claim**: counting alpha 0.78-1.08 against the needle's 0.46, gated not flat on counting (decay in the count); reported to Tal 2026-12-09 |
-| M4 | Qwen done (N = 8..128); InternVL rerun at `--res lo` running | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | Qwen: in band (plain alpha > 0 on 9 of 9 tasks, 0.02-0.31; gated within 0.07 of 0 on 9 of 9); InternVL pending |
+| M4 | done | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | in band on both: Qwen plain alpha 0.02-0.31 (9 of 9 intervals above 0), gated within 0.07 of 0; InternVL (one tile) plain alpha 0.05-0.22 at module 21 (8 of 9 intervals above 0), gated within 0.08 of 0 |
 | B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
@@ -679,3 +679,21 @@ and report) or `inconclusive` (with the reason).
   - By the brief's rule the campaign **stops here for Tal's word**; no new submission. Jobs already in the queue
     keep running: 347348 `m4_internvl_reslo` (step 4 of 5 at 22:10), 344086-88 (B1), 346253 `m3_N128` and
     346281 `r12_tests` (both pending).
+
+### 2026-12-10 00:05 landed: M4 InternVL at one tile (in band); M4 complete
+- **347348 `m4_internvl_reslo`: CHAIN PASSED 5/5 (3:37:48, n307).** Run dirs
+  `outputs/mechanism/m4/hahn/internvl3.5-8b_reslo/planted_N{8,16,32,64,128}/2*_347348`; `resolution mode lo` on all
+  five, 180 pairs each, too_long 0; at N = 64 the same two control rows as on Qwen skipped as null edits.
+  Plain at N = 8..128, gated at N = 8..64 (as the cell file says).
+- **M4 InternVL: in band (influence decays with N on plain, flat under the gate).** Table
+  `outputs/mechanism/m4/ALPHA_internvl_reslo.md` (fit `alpha_internvl_reslo_N8-128.*`). Final position:
+  - module 21: plain alpha ret 0.05 / 0.10 / 0.17, ord 0.09 / 0.19 / 0.10, cnt 0.10 / 0.18 / 0.22; positive on
+    9 of 9, interval above 0 on 8 of 9 (cnt_edit1 [-0.03, +0.23]). Gated between -0.01 and +0.08, every interval
+    includes 0, medians equal to the first decimal over N = 8..64 on 7 of 9 tasks.
+  - module 26: plain 0.07-0.22, interval above 0 on 7 of 9 (cnt_edit1 and cnt_insert1 include 0); gated flat.
+  - module 36 (the last): weaker, plain -0.00 to +0.18, interval above 0 on 3 of 9; ret_edit1 flat (397 -> 397).
+    Qwen's last layer (28) keeps the decay on 8 of 9.
+  - Read with M2: on InternVL the attention photograph shows no needle preference on VNBench, and the causal
+    probe still shows the decay with N and its removal by the gate.
+- The campaign stays stopped on M2 (reported 22:30, no answer yet). In the queue: 344086-88 (B1), 346253
+  `m3_N128`, 346281 `r12_tests` (both pending).
