@@ -9,8 +9,15 @@
 # Every CPU test file (tests/test_*.py), one after another; the last line says how many passed.
 # The login node kills python processes that load several processors (exit 137, 2026-09-24): run the suite here.
 # Knobs: TESTS (space-separated file stems, default all)
+#        ONE_PROCESS=1  all files in one interpreter (sbatch/lib/run_tests.py): torch + transformers are imported once,
+#                       which is most of the wall time when /home is loaded; the per-file mode stays the reference
+#        REPO_ROOT      (common.sh) the tree whose tests/ run; default = the submit dir
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 if [ -n "${TESTS:-}" ]; then read -r -a T <<< "$TESTS"; else T=(); for f in tests/test_*.py; do T+=("$(basename "$f" .py)"); done; fi
+if [ "${ONE_PROCESS:-0}" = "1" ]; then
+  python -u "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/run_tests.py" "${T[@]}"
+  exit $?
+fi
 ok=0; bad=()
 for t in "${T[@]}"; do
   echo "=== $t"
