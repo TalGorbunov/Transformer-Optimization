@@ -542,3 +542,12 @@ and report) or `inconclusive` (with the reason).
     N = 8 run dir stays as a tiled record.
   - Fix planned, not written yet: `--res` on both probes (through `bb.set_resolution`, as `evaluate.py`). Reruns to
     submit after Tal's word: M2 VNBench and M4 InternVL at `--res lo`, M4 Qwen N = 64.
+
+### 2026-12-09 16:32 Tal's decision on the M3 stop and the reruns ("yes to both, accept the reworded claim and submit the reruns")
+- **M3 claim, as accepted:** influence falls with N on every type; the gate removes the dependence on N on every
+  type; on growing-count types a decay in the count remains under the gate. The sentence "the counting exponent
+  matches the needle's" is dropped. N = 128 (346253) is added when the H200 frees.
+- **Reruns authorised:** M2 VNBench and M4 InternVL at `--res lo`, M4 Qwen N = 64. Order of work: the two probe
+  changes (`--res`; skip a row whose ablation member is a null edit) are written in a draft tree and smoked from
+  it; they are committed only after the chains started before the commit have ended (346341, 346442, 346584);
+  the reruns are submitted from the committed tree.
