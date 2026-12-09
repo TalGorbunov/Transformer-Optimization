@@ -268,3 +268,25 @@ and report) or `inconclusive` (with the reason).
   scores 0.910 / 0.712 / 0.643, but that subset changes with N, so it is not a clean curve either.
   **Not a finding about scale; not rerun without Tal's word** (a longer --max-new-tokens or a forced answer prefix
   is a protocol change against the 7B's rows). The two running MMReD jobs are left to finish as the 24-token record.
+
+### 2026-12-09 11:26 B3 on MMReD: Tal's decision — add a constrained readout and rerun ("yes add the constrained readout and rerun b3 mmred")
+- Why the readout: we already send the paper's prompt byte for byte, but the official inference
+  (`data/mmred_hf/upstream_repo/scripts/openai_server_inference.py`) also holds every non-thinking model's output to
+  a JSON schema per answer type (`guided_json`: room | int | person; temperature 0; 50 tokens). The 7B follows the
+  format unaided (1,200 / 1,200 outputs parse at seq 8); the 32B does not.
+- What it is (`evaluate.py --readout constrained`, labelled addition): the assistant turn opens with the answer
+  prefix `{ "answer": "`, and every generated token must keep the text an allowed answer of the row's `atype`
+  (one of the six rooms | an integer of up to 3 digits | one of the people or Nobody), then `" }`. New:
+  `core/constrained.py`, `AnswerForm` in `core/data/base.py`, MMReD's three forms, `tests/test_constrained.py`,
+  two run-dir goldens. The default readout is unchanged (both `model.generate` calls go through one helper; the
+  existing evaluate goldens are the proof). Unfenced reads only; run dirs carry `_constrained`.
+- Drafted in `outputs/restructure/draft/readout` (= the working tree + R11's files + the readout), because it
+  touches files R11 also touches; it is committed after R11. Model-free tests pass (login node, torch stubbed).
+- **Smoke: job 345897** `s0_b3c` (a100-public, 2h_2g, 01:59:00, --mem=64G; runs the draft tree): `cells/s0_b3c.txt`
+  = one row per type at seq 8 on the 32B and on the 7B -> `outputs/_scratch/mechanism_s0/b3c/<backbone>/`. Side
+  task: `GOLDEN_UPDATE=1` for `test_evaluate_golden`, then the draft's CPU suite without `test_probe_golden`
+  (its goldens are R11's job, 345859). Green = every raw is prefix + an allowed answer, 0 parse failures, the
+  golden diff is the two new scenario dirs only, suite green.
+- Full rerun after the smoke and the commit: `cells/b3c_mmred_short.txt` + `b3c_mmred_128.txt` (32B, the same 480
+  rows per N) and `b3c_mmred_7b.txt` (the 7B on the same rows, the like-for-like control) ->
+  `outputs/mechanism/b3/mmred_constrained/<backbone>/seq_len_<N>/`.

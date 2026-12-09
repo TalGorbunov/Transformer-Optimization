@@ -1,0 +1,13 @@
+# MECHANISM B3 rerun, MMReD seq_len 8..64 test, Qwen2.5-VL-32B, plain arm, --readout constrained, the same 20 rows
+# per type as cells/b3_mmred_short.txt (480 rows per N; seed 0). Why: under free generation the 32B reasons aloud
+# on about two thirds of the rows and is cut at the token budget before any answer (outputs/mechanism/STATE.md,
+# 2026-12-09); the official inference holds the output to a schema per answer type, and so does this readout.
+# Submit: sbatch/mechanism/chain.sbatch with --mem=64G.
+C=$OUT_BASE/b3/mmred_constrained/qwen2.5-vl-32b
+MM=--dataset mmred --backbone qwen2.5-vl-32b --data-root $MMRED_ROOT --split test --arm plain --per-qtype 20 \
+   --readout constrained
+
+experiments/evaluate.py $MM --config seq_len_8 --output $C/seq_len_8
+experiments/evaluate.py $MM --config seq_len_16 --output $C/seq_len_16
+experiments/evaluate.py $MM --config seq_len_32 --output $C/seq_len_32
+experiments/evaluate.py $MM --config seq_len_64 --output $C/seq_len_64
