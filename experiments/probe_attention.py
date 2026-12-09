@@ -67,7 +67,7 @@ from core.model import get_layers, get_rope_index_fn  # noqa: E402
 from core.prompt import build_messages  # noqa: E402
 from experiments._diag_common import (ANSWER_PREFIX, QKCapture, answer_vocab, attention_dims, block_masses,  # noqa: E402
                                       gold_index, margin_of, rank_auc, row_attention)
-from experiments.evaluate import letter_readout, option_letters  # noqa: E402
+from core.method import letter_readout, option_letters  # noqa: E402
 
 ARMS = ("plain", "qfirst", "fenced", "gated")
 MMRED_DEFAULT_QTYPES = ("steps_in_room",)   # the D2/D3 default cell

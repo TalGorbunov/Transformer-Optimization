@@ -16,7 +16,7 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 from core.data.base import Sample  # noqa: E402
-from experiments.evaluate import (  # noqa: E402
+from core.method import (  # noqa: E402
     OPTION_LETTERS, LetterReadout, ReadGeometry, answer_of, caption_blocks, full_prompt_inputs, kept_indices,
     kept_sample, letter_readout, merge_kept_runs, option_letters, original_index, positions_with_tail, with_timestamps,
 )

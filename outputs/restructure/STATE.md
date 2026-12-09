@@ -45,8 +45,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 |---|---|---|---|
 | R1 | green | `74a628f` | `diff -r` of core/ experiments/ sbatch/ tests/ vs legacy/v3/: empty (97 tracked files = 97 copied) |
 | R2 | green | `9e4e19b` | goldens (30 evaluate + 6 capture + 9 probe scenarios) byte-equal in two check runs on two nodes (jobs 344193 n308, 344194 n312: 3/3 each); baseline suite 13/13 (job 344090) |
-| R3 | green | (this commit) | legacy/v3 vs root, one GPU: 4/4 cells IDENTICAL on (qid, raw, pred, kept) (jobs 344050, 344316, a100 n309); side A inside every stored interval |
-| R4 | pending | | |
+| R3 | green | `382ec4e` | legacy/v3 vs root, one GPU: 4/4 cells IDENTICAL on (qid, raw, pred, kept) (jobs 344050, 344316, a100 n309); side A inside every stored interval |
+| R4 | green | (this commit) | units 14/14 (344318); evaluate goldens 30/30 (344329); capture + probe goldens 2/2 on the goldens' CPU family (344564, n306) |
 | R5 | pending | | |
 | R6 | pending | | |
 | R7 | pending | | |
@@ -258,3 +258,48 @@ exit), `RowWriter`, `git_state`, `open_run_dir` cases in `tests/test_common.py`.
   The stored anchors also reproduce row for row on three cells; the one differing row of `vnbench_oracle` is
   against a run from another node (bf16 drift), inside the interval.
 - Sizing for later A/B jobs: ~35 min per side at tonight's `/home` load; two cells per job fit a 3.5 h wall.
+
+### 2026-12-09 02:30 — capture / probe goldens differ on node n322 (four trees, the same six files)
+- R4's unit job **344318**: 14/14 (2 h 02 on n322). R4's golden job **344329** (n322): `test_evaluate_golden`
+  30/30, but `test_capture_golden` and `test_probe_golden` FAILED: 4 `capture.npz.digest` files (the sha of the
+  float16 states) and `controls.csv` + `pairs.csv` of one flip-probe scenario (values near 1e-8 printed to 6
+  digits; e.g. 5.9194e-08 vs 5.0251e-08).
+- The same six files, and only those, differ in the golden jobs of the R5, R6 and R7 trees (**344330**,
+  **344345**, **344347**), all on n322. R4 and R5 do not touch `gate_capture.py` or `probe_hahn.py` at all, so the
+  refactors cannot be the cause. n322 is not the hardware the goldens were written and checked on (written on
+  n306 / n307, checked on n308 / n312: a100 nodes, 1.0 TB; n322 is an l40s node, 2.3 TB, also in `cpu-amd`).
+  The evaluate goldens, written on n322, passed on n308 / n312 and pass on n322: they hold text and 3-digit
+  numbers; the six files hold last-bit-sensitive content.
+- **Not counted as green, and not "fixed".** Two discriminating runs are queued (capture + probe goldens only):
+  1. control **344563** `ctl_n322`: the committed, untouched code (`git archive 382ec4e`, whose `core/` and
+     `experiments/` are byte-equal to `legacy/v3`) on n322 (`--nodelist=n322`). Prediction if this is the
+     machine: the same six mismatches.
+  2. **344564** `r4_cp`, **344565** `r5_cp`, **344566** `r6_cp`, **344567** `r7_cp`: the four trees with
+     `--exclude=n322`. Prediction: all pass.
+  If either prediction fails, the sequence stops here.
+- `sbatch/lib/run_tests.py` now prints the node and its CPU model at the top of the log.
+
+### 2026-12-09 03:25 — the n322 golden mismatch is the machine: both predictions held
+- Control **344563** (committed untouched code, n322): the SAME six files differ, and only those
+  (`capture/{mmred_fenced_qfirst_fast,mmred_fenced_qlast_dense,mmred_plain_dense,video_qfirst_dense}/capture.npz.digest`,
+  `probe/hahn_gold_set/controls.csv`, `probe/hahn_max_gold/pairs.csv`).
+- Off n322 (n306): **344564** R4 tree 2/2, **344565** R5 tree 2/2, **344566** R6 tree 2/2, **344567** R7 tree
+  capture passed (probe still running).
+- Cause: n306–n313 are AMD EPYC 7742 (Zen 2), n322 is an AMD EPYC 9535 (Zen 4, AVX-512). The float kernels differ
+  in the last bit; a sha of float16 states and numbers near 1e-8 printed to six digits see it, text and 3-digit
+  numbers do not (all evaluate goldens pass on both).
+- **Rule from here on:** capture and probe goldens are checked with `--exclude=n322` (the goldens' CPU family);
+  a job that lands on n322 can only vouch for the evaluate goldens. The goldens themselves are not changed.
+  Making the two sensitive comparisons tolerance-based would be a change to R2's tests and is left as a question
+  for Tal (R15 notes).
+
+### 2026-12-09 — where a test job's time goes (profile job 344568, n322)
+- `python -c pass` 1 s, `import numpy` 8 s, **`import torch` 5.5 min, `import transformers` 11 min**;
+  `tests/test_data.py` alone 12 s. A python start that reaches transformers costs ~16 min tonight.
+- The one-process runner was no faster at first because its own isolation step resolved the path of every loaded
+  module (thousands of NFS lstat calls: ~10 min per file). It now compares path strings only. With that fixed the
+  imports are paid once per job.
+
+### 2026-12-09 R4 — GREEN
+- Units: job **344318** 14/14 (per-file mode, n322). Goldens: `test_evaluate_golden` 30/30 (job **344329**,
+  n322), `test_capture_golden` + `test_probe_golden` 2/2 (job **344564**, n306).

@@ -15,7 +15,7 @@ import torch
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
-from experiments.evaluate import load_gate  # noqa: E402
+from core.method import load_gate  # noqa: E402
 
 GATE_KEYS = ("layer", "mu", "sd", "w", "b")
 
