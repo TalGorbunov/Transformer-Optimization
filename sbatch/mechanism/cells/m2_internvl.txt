@@ -1,0 +1,39 @@
+# MECHANISM M2, the attention photograph on a second backbone (InternVL3.5-8B: another vision tower and VL wiring
+# on a Qwen3-8B language model; 36 decoder layers, plain 1-D RoPE, 256 tokens per frame): rows read through
+# core.attention.AttentionRows (restructure step R10).
+#   VNBench planted, plain, N = 8..128, 20 rows per task (the share-law cells; experiments/share_law_fit.py reads
+#     <root>/planted_N<N>/<arm>/<run>/mass.csv)
+#   VNBench planted, gated, N = 16 and 64 (the fence's filler mass; N = 128 is 33 K tokens under a mask: left out)
+#   MMReD, plain, seq_len 8..64, char_at_frame and steps_in_room, 20 rows per type
+# Modules 15 21 26 31 35 = the depth fractions of the 7B's 12 16 20 24 27 of 28.
+# Band: the needle share falls with N; the per-frame preference e^s is near the 7B's 1.94.
+# Submit: sbatch/mechanism/chain.sbatch.
+C=$OUT_BASE/m2/photo
+DEEP=--layers 15 21 26 31 35
+VN=--dataset vnbench --backbone internvl3.5-8b --data-root $VNBENCH_ROOT --split test --protocol planted \
+   --limit 20 --no-block-csv $DEEP
+MM=--dataset mmred --backbone internvl3.5-8b --data-root $MMRED_ROOT --split test --arm plain --limit 20 $DEEP
+
+experiments/probe_attention.py $VN --n-frames 8 --arm plain --output $C/vnbench/planted_N8/plain
+experiments/probe_attention.py $VN --n-frames 16 --arm plain --output $C/vnbench/planted_N16/plain
+experiments/probe_attention.py $VN --n-frames 32 --arm plain --output $C/vnbench/planted_N32/plain
+experiments/probe_attention.py $VN --n-frames 64 --arm plain --output $C/vnbench/planted_N64/plain
+experiments/probe_attention.py $VN --n-frames 128 --arm plain --output $C/vnbench/planted_N128/plain
+experiments/probe_attention.py $VN --n-frames 16 --arm gated --output $C/vnbench/planted_N16/gated
+experiments/probe_attention.py $VN --n-frames 64 --arm gated --output $C/vnbench/planted_N64/gated
+experiments/probe_attention.py $MM --config seq_len_8 --qtypes char_at_frame \
+    --output $C/mmred/char_at_frame/planted_N8/plain
+experiments/probe_attention.py $MM --config seq_len_8 --qtypes steps_in_room \
+    --output $C/mmred/steps_in_room/planted_N8/plain
+experiments/probe_attention.py $MM --config seq_len_16 --qtypes char_at_frame \
+    --output $C/mmred/char_at_frame/planted_N16/plain
+experiments/probe_attention.py $MM --config seq_len_16 --qtypes steps_in_room \
+    --output $C/mmred/steps_in_room/planted_N16/plain
+experiments/probe_attention.py $MM --config seq_len_32 --qtypes char_at_frame \
+    --output $C/mmred/char_at_frame/planted_N32/plain
+experiments/probe_attention.py $MM --config seq_len_32 --qtypes steps_in_room \
+    --output $C/mmred/steps_in_room/planted_N32/plain
+experiments/probe_attention.py $MM --config seq_len_64 --qtypes char_at_frame \
+    --output $C/mmred/char_at_frame/planted_N64/plain
+experiments/probe_attention.py $MM --config seq_len_64 --qtypes steps_in_room \
+    --output $C/mmred/steps_in_room/planted_N64/plain

@@ -1,0 +1,15 @@
+# MECHANISM M4, the flip probe beyond MMReD: frame-ablation pairs on planted VNBench (an evidence frame replaced by
+# the nearest unused filler frame; control = a filler frame replaced by another filler), Qwen-7B, N = 8..128,
+# 20 pairs per task (9 tasks), 6 per task with the replay / control / permutation floors; arms plain and
+# oracle-gated fence. Hidden states 16 20 28 (the legacy convention).
+# Band: the influence of the ablated frame at the answer decays with N on the plain arm and is flat under the gate.
+# Submit: sbatch/mechanism/chain.sbatch.
+C=$OUT_BASE/m4/hahn/qwen2.5-vl-7b
+V=--dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test --protocol planted \
+  --max-pixels 151200 --limit 20 --controls 6 --arms plain gated
+
+experiments/probe_hahn.py $V --n-frames 8 --output $C/planted_N8
+experiments/probe_hahn.py $V --n-frames 16 --output $C/planted_N16
+experiments/probe_hahn.py $V --n-frames 32 --output $C/planted_N32
+experiments/probe_hahn.py $V --n-frames 64 --output $C/planted_N64
+experiments/probe_hahn.py $V --n-frames 128 --output $C/planted_N128

@@ -27,6 +27,7 @@
 #     --export=ALL,COMMANDS=sbatch/mechanism/cells/s0_readers.txt,OUT_BASE=outputs/_scratch/mechanism_s0 \
 #     sbatch/mechanism/chain.sbatch
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
+export MPLCONFIGDIR="${TMPDIR:-/tmp}/mpl_$$"       # flip cells render with matplotlib: no font-cache lock on NFS
 COMMANDS="${COMMANDS:?COMMANDS=<cell file under sbatch/mechanism/cells/> is required}"
 export OUT_BASE="${OUT_BASE:-outputs/mechanism}"
 export MMRED_ROOT=data/mmred_hf
