@@ -37,7 +37,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import csv
 import json
 import sys
@@ -49,19 +48,17 @@ from typing import Any, Dict, FrozenSet, Iterator, List, Optional
 
 import numpy as np
 import torch
-from torch.nn.attention import sdpa_kernel
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
 from core.backbones import base as bb  # noqa: E402
-from core.backbones.runtime import get_layers, get_rope_index_fn  # noqa: E402
+from core.backbones.runtime import get_layers  # noqa: E402
 from core.data import stratified_order  # noqa: E402
-from core.fence import FENCED_SDPA, FenceHooks, build_block_mask, hide_cols_for, reset_positions  # noqa: E402
 from core.mmred import NUMERIC_QTYPES, evidence_frames, frames, load_split, recompute_answer, states  # noqa: E402
 from core.mmred import stratified_order as mmred_stratified_order  # noqa: E402
-from core.method import letter_readout, option_letters  # noqa: E402
+from core.method import dense_forward, letter_readout, make_reader, option_letters  # noqa: E402
 from core.prompt import build_messages  # noqa: E402
 from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, job_tag,  # noqa: E402
                                  load_model, new_run_dir, resolve_backbone, resolve_data, write_config)
@@ -212,10 +209,9 @@ def main() -> int:
     rt = load_model(bspec, max_pixels=args.max_pixels)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
     layers = get_layers(model)
-    rope_fn = get_rope_index_fn(model)
     sid = bb.special_ids(bspec, tok)
     dims = attention_dims(model)
-    hooks = FenceHooks(layers).install()
+    reader = make_reader(rt, spec, hooks=True)
     qk = QKCapture(layers, args.layers).install()
     nH = dims["n_heads"]
 
@@ -254,24 +250,10 @@ def main() -> int:
         mask = pos = None
         if fenced:
             keep = [t in item.evidence for t in range(NF)] if args.arm == "gated" else None
-            hide = hide_cols_for(blocks, keep) if keep is not None else []
-            mask = build_block_mask(seq, blocks, hide)
-            with torch.inference_mode():
-                base_pos, _ = rope_fn(enc["input_ids"], image_grid_thw=enc.get("image_grid_thw"),
-                                      attention_mask=enc.get("attention_mask"))
-            pos = reset_positions(base_pos, blocks, fin)
-        cur = {kk: v for kk, v in enc.items() if kk != "attention_mask"} if fenced else dict(enc)
+            mask, pos = bb.fenced_setup(bspec, model, enc, blocks, fin, keep)
         qk.clear()
-        if mask is not None:
-            hooks.set_mask(mask, rt.device)
-        try:
-            with torch.inference_mode(), (sdpa_kernel(FENCED_SDPA) if mask is not None else contextlib.nullcontext()):
-                outp = model(**cur, position_ids=pos.to(rt.device) if pos is not None else None, use_cache=False)
-        finally:
-            hooks.clear_mask()
+        lg = dense_forward(reader, enc, mask=mask, position_ids=pos).logits
         row_i = seq - 1
-        lg = outp.logits[0, -1].float().cpu()
-        del outp
         vl = np.array([float(lg[t]) for t in item.vocab_ids])
         if item.gold_index is not None:
             m, pred = margin_of(vl, item.gold_index)
@@ -305,7 +287,7 @@ def main() -> int:
             print(f"  {item.qtype}: {totals['samples']} samples ({time.time() - t0:.0f}s)", flush=True)
 
     qk.remove()
-    hooks.remove()
+    reader.hooks.remove()
     mass_f.close()
     blk_f.close()
     smp_f.close()

@@ -30,7 +30,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import csv
 import hashlib
 import json
@@ -47,14 +46,15 @@ from typing import Any, Dict, List
 import numpy as np
 import torch
 from PIL import Image
-from torch.nn.attention import sdpa_kernel
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from core.backbones.runtime import get_layers, get_rope_index_fn  # noqa: E402
-from core.fence import FENCED_SDPA, FenceHooks, build_block_mask, hide_cols_for, layout_blocks, reset_positions, slot_positions  # noqa: E402
+from core.backbones import base as bb  # noqa: E402
+from core.data import get_dataset  # noqa: E402
+from core.fence import layout_blocks, slot_positions  # noqa: E402
+from core.method import dense_forward, make_reader  # noqa: E402
 from core.mmred import as_sequence, load_split, render_sequence, stratified_order  # noqa: E402
 from core.model import load_runtime, special_ids  # noqa: E402
 from experiments._diag_common import (ANSWER_PREFIX, FLIP_QTYPES, answer_vocab, build_pair,  # noqa: E402
@@ -115,13 +115,12 @@ def main() -> int:
 
     rt = load_runtime(args.model) if args.model else load_runtime()
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
-    layers = get_layers(model)
-    rope_fn = get_rope_index_fn(model)
+    bspec = rt.spec
     sid = special_ids(processor)
     im_end_id = int(tok.convert_tokens_to_ids("<|im_end|>"))
     prefix_ids = tok(ANSWER_PREFIX, add_special_tokens=False).input_ids
     capture_mods = [L - 1 for L in args.hs_layers]
-    hooks = FenceHooks(layers, capture_layers=capture_mods).install()
+    reader = make_reader(rt, get_dataset("mmred"), hooks=True)
     rng = random.Random(args.seed)
     vocab_cache: Dict[str, Any] = {}
 
@@ -129,24 +128,13 @@ def main() -> int:
         return encode_prompt(processor, frames, question, layout, prefix_ids, rt.device)
 
     def capture(inputs, loci: Dict[str, int], vocab_ids: List[int], mask=None, pos=None):
-        cur = {k: v for k, v in inputs.items() if k != "attention_mask"} if mask is not None else dict(inputs)
-        hooks.hidden.clear()
-        if mask is not None:
-            hooks.set_mask(mask, rt.device)
-        try:
-            with torch.inference_mode(), (sdpa_kernel(FENCED_SDPA) if mask is not None else contextlib.nullcontext()):
-                # a 4-D additive mask needs EFFICIENT/MATH; mask-free forwards keep the default (FLASH) backend
-                outp = model(**cur, position_ids=pos.to(rt.device) if pos is not None else None, use_cache=False)
-        finally:
-            hooks.clear_mask()
+        forward = dense_forward(reader, inputs, mask=mask, position_ids=pos, capture_layers=capture_mods)
         caps = {}
         for L, mod in zip(args.hs_layers, capture_mods):
-            h = hooks.hidden[mod][0]
+            h = forward.hidden[mod]
             for name, p in loci.items():
                 caps[(L, name)] = h[p].float().cpu()
-        lg = outp.logits[0, -1].float().cpu()
-        vl = np.array([float(lg[t]) for t in vocab_ids])
-        del outp
+        vl = np.array([float(forward.logits[t]) for t in vocab_ids])
         return caps, vl
 
     def dnorms(a, b):
@@ -265,19 +253,17 @@ def main() -> int:
                     seq = int(ids_b.shape[0])
                     slots = slot_positions(ids_b, sid["vision_end"])
                     loci = {"final": seq - 1, "slot_t": slots[flip_t]}
-                    with torch.inference_mode():
-                        base_pos, _ = rope_fn(fin_b["input_ids"], image_grid_thw=fin_b.get("image_grid_thw"),
-                                              attention_mask=fin_b.get("attention_mask"))
-                    pos = reset_positions(base_pos, blocks, fin)
-                    m_open = build_block_mask(seq, blocks, hide_cols=[])
+                    m_open, pos = bb.fenced_setup(bspec, model, fin_b, blocks, fin, None)
                     for arm in [a for a in ("fenced", "gated") if a in args.arms]:
                         if arm == "fenced":
                             m_b = m_f = m_open
                         else:
                             evid_b = set(pair["evid"])
                             evid_f = evid_b | {flip_t}            # count: exposes t; needle: t == X already in
-                            m_b = build_block_mask(seq, blocks, hide_cols_for(blocks, [t in evid_b for t in range(NF)]))
-                            m_f = build_block_mask(seq, blocks, hide_cols_for(blocks, [t in evid_f for t in range(NF)]))
+                            keep_b = [t in evid_b for t in range(NF)]
+                            keep_f = [t in evid_f for t in range(NF)]
+                            m_b, _ = bb.fenced_setup(bspec, model, fin_b, blocks, fin, keep_b)
+                            m_f, _ = bb.fenced_setup(bspec, model, fin_b, blocks, fin, keep_f)
                         cap_b, vb = capture(fin_b, loci, vocab_ids, m_b, pos)
                         cap_f, vf = capture(fin_f, loci, vocab_ids, m_f, pos)
                         for (L, name), (dn, bn) in dnorms(cap_b, cap_f).items():
@@ -316,7 +302,7 @@ def main() -> int:
         totals[f"skip_{qtype}"] = n_skip
         totals[f"pairs_{qtype}"] = n_done
 
-    hooks.remove()
+    reader.hooks.remove()
     pairs_f.close(); log_f.close(); ctrl_f.close()
     shutil.rmtree(rdir, ignore_errors=True)
     lines = [f"=== HAHN PROBE (official rows; {args.config}_{args.split}; qtypes={args.qtypes}; arms={args.arms}; "

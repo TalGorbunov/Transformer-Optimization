@@ -50,8 +50,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R5 | green | `7cc4a05` | units 14/14 (344331); evaluate goldens 30/30 (344330); capture + probe goldens 2/2 (344565, n306); proofs ran on `draft/r5`, byte-equal to the commit |
 | R6 | green | `21606df` | units 16/16 (344344 + 344745 + 344844); evaluate goldens 30/30 (344345); capture + probe goldens 2/2 (344566, n306); `.json` goldens compared by value; proofs on `draft/r6`, byte-equal to the commit |
 | R7 | green | `2c5aba9` | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
-| R8 | green | (this commit) | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
-| R9 | pending | | |
+| R8 | green | `19c6e5a` | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
+| R9 | green | (this commit) | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
 | R10 | pending | | |
 | R11 | pending | | |
 | R12 | pending | | |
@@ -373,3 +373,10 @@ passed (344567, n306), `test_method` passed (344746); the probe golden and six u
   fixed; the files it lost ran in 344846.)
 - Copied `draft/r8` into the working tree (`diff -r` of core/ experiments/ tests/ empty) and committed.
 - Part B: B2, B3, C1, C2 are unblocked from this commit on.
+
+### 2026-12-09 07:10 R9 — GREEN
+- **345060** `r9_all` (n306, EPYC 7742, 00:30:30): 20/20 files — the 17 unit files (incl. `test_resume` and the new
+  `test_dense_forward_is_the_inline_forward`) and the three golden tests. The capture and probe goldens are R9's
+  stated proof: the four masked dense forwards now go through `method.dense_forward` and write the same bytes.
+- Copied `draft/r9` into the working tree (`diff -r` empty) and committed. R1–R9 are green on 2026-12-09: the
+  schedule guard (2026-12-15) does not fire.

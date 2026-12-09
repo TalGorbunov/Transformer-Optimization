@@ -6,6 +6,8 @@ through these functions; this file pins their own contract:
   * one_pass: the plain arm is the benchmark's own read (== read() of all frames); a fenced arm gives the same answer
     on the dense path and on the batched path; the gated arm's keep list is the sample's evidence labels.
   * two_pass == scan, then read of the kept frames; a gate callable and merge_runs decide what is read.
+  * dense_forward (R9) is the masked forward the scripts spelled out: same logits and slot states as the
+    FenceHooks-based forward of tests/test_fastpath.py::_dense, bit for bit; no hook is left on the model.
   * SkipRow carries the counter evaluate.py files a row under (gate_skip / too_long / layout_skip); misuse of an
     argument is a ValueError, not a skip.
 
@@ -31,9 +33,10 @@ import test_fastpath as tiny  # noqa: E402
 from core.backbones import get_backbone  # noqa: E402
 from core.backbones.runtime import ModelRuntime  # noqa: E402
 from core.data import Sample, get_dataset  # noqa: E402
-from core.method import (PassResult, Reader, SkipRow, kept_sample, make_reader, one_pass, oracle_keep,  # noqa: E402
-                         read, scan, two_pass)
-from core.prompt import ARMS, Arm  # noqa: E402
+from core.backbones import base as bb  # noqa: E402
+from core.method import (PassResult, Reader, SkipRow, dense_forward, kept_sample, make_reader, one_pass,  # noqa: E402
+                         oracle_keep, read, scan, two_pass)
+from core.prompt import ARMS, SYSTEM_PROMPT, Arm, build_messages  # noqa: E402
 
 N_FRAMES = 5
 EVIDENCE = frozenset({1, 3})
@@ -179,6 +182,37 @@ def test_two_pass_is_scan_then_read() -> None:
             assert merged.gate_keep == [True, True, True, False, False], "the gate's own count is kept"
             assert merged.read_keep == [False, True, False, False, False], "one frame per second: the one nearest 0.5 s"
             assert merged.tokens < gated.tokens
+
+
+def test_dense_forward_is_the_inline_forward() -> None:
+    runtime = tiny_runtime()
+    if runtime is None:
+        return
+    model, backbone = runtime.model, runtime.spec
+    frames = tiny._frames(N_FRAMES)
+    layers = list(tiny.get_layers(model))
+    hooks_before = [len(layer._forward_hooks) + len(layer._forward_pre_hooks) for layer in layers]
+    cases = (("question-first", None), ("question-first", [True, False, True, False, True]), ("paper", None))
+    for layout, keep in cases:
+        want_logits, want_slots, _, n_tokens, blocks = tiny._dense(model, runtime.processor, backbone, frames, layout,
+                                                                   keep)
+        enc = bb.encode(backbone, runtime.processor,
+                        build_messages(frames, tiny.Q, layout=layout, system_prompt=SYSTEM_PROMPT))
+        fin = bb.blocks(backbone, enc["input_ids"][0], bb.special_ids(backbone, runtime.processor), layout)[1]
+        with readers(runtime) as (plain, hooked):
+            mask, position_ids = bb.fenced_setup(backbone, model, enc, blocks, fin, keep)
+            fenced = dense_forward(hooked, enc, mask=mask, position_ids=position_ids, capture_layers=[tiny.CAP])
+            slots = fenced.hidden[tiny.CAP][bb.slots(blocks, backbone)]
+            assert torch.equal(fenced.logits, want_logits.float().cpu()), (layout, keep)
+            assert torch.equal(slots, want_slots) and fenced.hidden[tiny.CAP].shape[0] == n_tokens
+            assert raises_value_error(dense_forward, plain, enc, mask=mask, position_ids=position_ids)
+            open_forward = dense_forward(plain, enc)
+            with torch.inference_mode():
+                reference = model(**enc, use_cache=False).logits[0, -1].float().cpu()
+            assert torch.equal(open_forward.logits, reference) and open_forward.hidden == {}
+            assert not torch.equal(open_forward.logits, fenced.logits), "the fence changes the forward"
+    hooks_after = [len(layer._forward_hooks) + len(layer._forward_pre_hooks) for layer in layers]
+    assert hooks_after == hooks_before, "dense_forward and the readers leave no hook behind"
 
 
 def test_skips_and_misuse() -> None:

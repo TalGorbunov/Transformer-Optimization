@@ -2,7 +2,8 @@
 restructure step R4); the entry points at the bottom are what that script's row loop did inline (step R7). Frozen
 original: legacy/v3/experiments/evaluate.py.
 
-  entry points  make_reader, scan, read, one_pass, two_pass -> PassResult; SkipRow, oracle_keep
+  entry points  make_reader, scan, read, one_pass, two_pass -> PassResult; SkipRow, oracle_keep;
+                dense_forward -> DenseOutput (the one masked dense forward every script shares)
   readouts      LetterReadout, letter_readout, option_letters, answer_of
   kept frames   kept_sample, merge_kept_runs, kept_indices, load_kept_sets, original_index
   the read      Reader, ReadGeometry, ReadResult, read (read_unfenced / read_with_geometry behind it),
@@ -18,6 +19,7 @@ tests/test_evaluate_golden.py.
 """
 from __future__ import annotations
 
+import contextlib
 import csv
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -199,34 +201,69 @@ class Reader:
     device: Any
 
 
-def first_logits_dense(model: Any, enc: Dict[str, Any]) -> torch.Tensor:
+@dataclass(frozen=True)
+class DenseOutput:
+    """What one dense forward gives back."""
+    logits: torch.Tensor                 # [vocab] float32 on cpu: the next-token logits at the last position
+    hidden: Dict[int, torch.Tensor]      # decoder module -> [seq, hidden] output states of the captured modules
+
+
+def dense_forward(reader: Reader, enc: Dict[str, Any], *, mask: Any = None,
+                  position_ids: Optional[torch.Tensor] = None, capture_layers: Sequence[int] = ()) -> DenseOutput:
+    """One forward over the whole encoded prompt, nothing decoded (restructure step R9: the block evaluate.py,
+    gate_capture.py, probe_attention.py and probe_hahn.py each spelled out).
+
+    `mask` (a block mask, or Gemma's {attention_type: mask}; with `position_ids` it is what bb.fenced_setup returns)
+    is injected into every decoder layer through reader.hooks and replaces the prompt's own attention_mask. Only
+    then is the sdpa backend restricted to FENCED_SDPA: a 4-D additive mask needs the EFFICIENT / MATH kernels,
+    and a mask-free long prompt under MATH materialises the full score matrix (the 40 GiB OOM of 2026-09-22).
+    `capture_layers` are decoder module indices (FenceHooks' convention: legacy layer L = module L - 1)."""
+    if mask is not None and reader.hooks is None:
+        raise ValueError("a masked forward needs the mask hooks: make_reader(..., hooks=True)")
+    device = enc["input_ids"].device
+    inputs = {key: value for key, value in enc.items() if key != "attention_mask"} if mask is not None else dict(enc)
+    captured: Dict[int, torch.Tensor] = {}
+
+    def store(module: int) -> Callable[..., None]:
+        def hook(_layer: Any, _inputs: Any, output: Any) -> None:
+            captured[module] = (output[0] if isinstance(output, (tuple, list)) else output).detach()
+        return hook
+
+    layers = get_layers(reader.model) if capture_layers else ()
+    handles = [layers[module].register_forward_hook(store(module)) for module in capture_layers]
+    if mask is not None:
+        reader.hooks.set_mask(mask, device)
+    try:
+        with torch.inference_mode(), (sdpa_kernel(FENCED_SDPA) if mask is not None else contextlib.nullcontext()):
+            out = reader.model(**inputs, position_ids=position_ids.to(device) if position_ids is not None else None,
+                               use_cache=False)
+    finally:
+        if mask is not None:
+            reader.hooks.clear_mask()
+        for handle in handles:
+            handle.remove()
+    return DenseOutput(logits=out.logits[0, -1].float().cpu(),
+                       hidden={module: captured[module][0] for module in capture_layers})
+
+
+def first_logits_dense(reader: Reader, enc: Dict[str, Any]) -> torch.Tensor:
     """Next-token logits at the prompt's last position: one unfenced forward, no decoding."""
-    with torch.inference_mode():
-        out = model(**enc, use_cache=False)
-    return out.logits[0, -1].float().cpu()
+    return dense_forward(reader, enc).logits
 
 
 SetupFn = Callable[[Dict[str, Any]], Tuple[torch.Tensor, torch.Tensor]]   # inputs -> (mask_2d, position_ids): greedy_decode's
 
 
-def first_logits_fenced(model: Any, hooks: FenceHooks, enc: Dict[str, Any], setup_fn: SetupFn,
-                        passthrough_keys: Sequence[str]) -> torch.Tensor:
+def first_logits_fenced(reader: Reader, enc: Dict[str, Any], setup_fn: SetupFn) -> torch.Tensor:
     """Next-token logits at the prompt's last position under the fence: the first step of core.fence.greedy_decode
-    (setup_fn builds mask + positions from the inputs, the hooks inject the mask) without the decoding loop."""
+    (setup_fn builds mask + positions from the inputs greedy_decode would pass it) without the decoding loop."""
     ids = enc["input_ids"]
     cur: Dict[str, Any] = {"input_ids": ids, "attention_mask": torch.ones_like(ids)}
-    for key in passthrough_keys:
+    for key in reader.bspec.passthrough_keys:
         if key in enc:
             cur[key] = enc[key]
     mask, pos = setup_fn(cur)
-    cur.pop("attention_mask", None)
-    hooks.set_mask(mask, ids.device)
-    try:
-        with torch.inference_mode(), sdpa_kernel(FENCED_SDPA):
-            logits = model(**cur, position_ids=pos.to(ids.device), use_cache=False).logits
-    finally:
-        hooks.clear_mask()
-    return logits[0, -1].float().cpu()
+    return dense_forward(reader, cur, mask=mask, position_ids=pos).logits
 
 
 def kept_indices(keep: Sequence[bool]) -> str:
@@ -290,7 +327,7 @@ def read_unfenced(reader: Reader, sample: Sample) -> ReadResult:
     enc = encode_read(reader, sample)
     n_tokens = int(enc["input_ids"].shape[1])
     if reader.readout is not None:
-        return "", first_logits_dense(reader.model, enc), n_tokens
+        return "", first_logits_dense(reader, enc), n_tokens
     with torch.inference_mode():
         gen = reader.model.generate(**enc, max_new_tokens=reader.max_new, do_sample=False, pad_token_id=reader.eos_id)
     return reader.tokenizer.decode(gen[0, n_tokens:], skip_special_tokens=True), None, n_tokens
@@ -342,7 +379,7 @@ def read_with_geometry(reader: Reader, sample: Sample, geometry: ReadGeometry) -
         return build_block_mask(seq, fence, []), positions_with_tail(pos, seq)
 
     if reader.readout is not None:
-        return "", first_logits_fenced(reader.model, reader.hooks, enc, setup, reader.bspec.passthrough_keys), n_tokens
+        return "", first_logits_fenced(reader, enc, setup), n_tokens
     with torch.inference_mode():                 # greedy_decode builds no context of its own; without this, autograd
         raw = greedy_decode(reader.model, reader.hooks, enc, setup, tokenizer=reader.tokenizer,   # state piles up per row
                             max_new=reader.max_new, eos_id=reader.eos_id, stop_fn=reader.stop_fn,
@@ -447,7 +484,7 @@ def unfenced_answer(reader: Reader, enc: Dict[str, Any], n_frames: int) -> Tuple
     n_tokens = int(enc["input_ids"].shape[1])
     try:
         if reader.readout is not None:
-            return "", first_logits_dense(reader.model, enc)
+            return "", first_logits_dense(reader, enc)
         generated = reader.model.generate(**enc, max_new_tokens=reader.max_new, do_sample=False,
                                           pad_token_id=reader.eos_id)
         return reader.tokenizer.decode(generated[0, n_tokens:], skip_special_tokens=True), None
@@ -474,7 +511,7 @@ def fenced_answer(reader: Reader, enc: Dict[str, Any], layout: str, n_frames: in
         return bb.fenced_setup(bspec, reader.base_model, cur, blocks, fin, keep)
 
     if reader.readout is not None:
-        return "", first_logits_fenced(reader.model, reader.hooks, enc, setup, bspec.passthrough_keys)
+        return "", first_logits_fenced(reader, enc, setup)
     text = greedy_decode(reader.model, reader.hooks, enc, setup, tokenizer=reader.tokenizer, max_new=reader.max_new,
                          eos_id=reader.eos_id, stop_fn=reader.stop_fn, passthrough_keys=bspec.passthrough_keys)
     return text, None
