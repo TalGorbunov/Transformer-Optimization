@@ -574,3 +574,27 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   are untouched. M1–M4 are unblocked (R10 + R11 green).
 - The whole suite on the tree as committed (R11 + Part B + the constrained readout that follows) runs as a side
   task of the next GPU job.
+
+### 2026-12-09 12:38 R12 — drafted (`outputs/restructure/draft/r12`, built from HEAD); proof queued
+- Refactor, no behaviour change. What the draft does:
+  - `core/data/videoqa.py` keeps the run-time side (724 -> 549 lines); the annotation parsers (`parse_hms`,
+    `parse_range`, `parse_herbench_evidence`, `parse_minerva_evidence`, `parse_vnbench_evidence`), the task-string
+    maps (`HERBENCH_CODE`, `MINERVA_CODE`) and the unit planner (`unit_grid`, `negative_centres`, `plan_units`
+    with their constants) move, bodies unchanged (by line range), to the new `core/data/video_prep.py`. The cut was
+    computed from the file: these 17 names are reached only from preparation code. `compose_evidence`,
+    `select_offsets`, `UNIT_OFFSETS` stay (the live E reading), as the plan says.
+  - Deleted: `DatasetSpec.units()` and `VideoMCQ.units()`, `bare_question` (base + three video specs),
+    `has_train`, `supports_counterfactual`, `numeric_qtypes`, and `core.mmred.stratified_order` (the twin of
+    `core.data.base.stratified_order`, which no script used since R11).
+  - `split_by_answer` moves from `core/metrics.py` to `core/data/mmred.py` (its only caller); `core.metrics` is
+    dataset-neutral (`bootstrap_ci`).
+  - Importers: `experiments/prepare_video.py`, `tests/_golden.py`, `tests/test_data_videoqa.py`.
+  - Tests: the parity test against the deleted twin becomes a pin of the order itself (the first 12 qids of the toy
+    rows for seeds 0 and 7, computed with the algorithm before the deletion); the `units()` assertions read the
+    same facts from `units.json` through `units_info` + `select_offsets`; `test_split_by_answer` moves to
+    `tests/test_data.py`.
+  - pyflakes clean on every touched file (two unused imports the move left were dropped).
+- **Proof: job 346281** `r12_tests` (cpu-amd, 4h_0g, 03:00:00, --exclude=n322 for the goldens' CPU family): the whole
+  CPU suite of the draft (25 files, one process). cpu-amd starves in daytime; it is expected to run tonight.
+- Not committed before the running Part B chains finish: they import `core/` from the working tree command by
+  command, and R12 changes modules they have loaded.
