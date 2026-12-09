@@ -452,3 +452,12 @@ and report) or `inconclusive` (with the reason).
   originals (60 G) re-checked against their /rg copies (every file present at the same size, sampled md5 equal);
   my delete was denied by permissions, the command was handed to Tal. This campaign's outputs are 2.8 G.
 - Job 346437 `vnbench_smoke` in the queue is not this campaign's (not submitted from this session); left alone.
+
+### 2026-12-09 15:04 C2 MMReD seq64: two of three modes landed (in band so far); resubmitted for the third
+- 345493 `c2_mmred_seq64` ended as predicted: CHAIN PASSED 2/3 (7:32:17); the third mode failed at import.
+  packed-far-question 0.535 (642/1200), spread-adjacent-question 0.521 (625/1200); references from C1: packed
+  oracle O 0.512, plain P 0.285. Neither moving the question far nor spreading the frames to their original
+  positions costs anything on MMReD at seq 64 (both are at or above the packed read): **in band so far**. The
+  reads take 3.5–4 h each (cache-free decoding with mapped positions).
+- **Resubmitted: job 346584** `c2_mmred_seq64` (l40s, 24h_4g, 06:00:00, --mem=80G, N=64) for the `original` mode only.
+- 346254 `m1_gated_N128` started on the H200 (14:59). 346253 `m3_N128` still pending there.
