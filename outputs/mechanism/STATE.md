@@ -585,3 +585,14 @@ and report) or `inconclusive` (with the reason).
   the wrapper, the cell file, the step and its python command, the log to tail and the newest run dir, read live
   from squeue and the log (`db6095f`, `613cf2c`); `chain.sbatch` now prints its cell file in the log's first line.
   From here on every submission is announced with job id, cell file, script, log and output folder.
+
+### 2026-12-09 18:08 c1_mmred_seq64 timed out in its last read, as predicted; resubmitted (347187)
+- 346442: TIMEOUT at 04:00:17 with 10 of 11 commands done; G_seed2 stopped at 512 of 1,200 rows (partial run dir
+  `outputs/mechanism/c1/mmred_seq64/G_seed2/20261209_172642_faithful_twopass_kept-from`, not used).
+- C1 MMReD seq 64 so far (1,200 rows): T 0.128, E 0.513, P 0.285, O 0.512, G_stored 0.447, G_seed0 0.451,
+  G_seed1 0.439. Gated is about +0.16 above plain: in band so far; the paired interval comes with the table.
+- **Resubmitted: job 347187** `c1_mmred_seq64` (a100/l40s, 24h_4g, 02:30:00, N=64): cell file
+  `sbatch/mechanism/cells/c1_mmred.txt`, the one command left is `experiments/evaluate.py` (gated two-pass read
+  with fold seed 2), log `logs/c1_mmred_seq64-347187.out`, run dir under `outputs/mechanism/c1/mmred_seq64/G_seed2/`.
+- 346341 `b2_mmred` will hit its 06:00:00 wall at about 19:06 inside the seq 128 reads (about 85 min each, three
+  of them, started 16:31); the rest is resubmitted after the probe commit.
