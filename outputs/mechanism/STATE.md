@@ -551,3 +551,21 @@ and report) or `inconclusive` (with the reason).
   changes (`--res`; skip a row whose ablation member is a null edit) are written in a draft tree and smoked from
   it; they are committed only after the chains started before the commit have ended (346341, 346442, 346584);
   the reruns are submitted from the committed tree.
+
+### 2026-12-09 16:50 the two probe changes drafted; S0 (`--res`) submitted from the draft tree
+- Draft tree `outputs/restructure/draft/probe_res/` (HEAD `e18169f` + the change; not committed while 346341,
+  346442, 346584 run):
+  - `experiments/_common.py`: `add_model_args(..., resolution=True)` adds `--res lo|hi`; `load_model(..., res=)`
+    applies `core.backbones.base.set_resolution` (refuses `--res` with `--max-pixels`). `evaluate.py` untouched.
+  - `experiments/probe_attention.py`, `experiments/probe_hahn.py`: take `--res` and pass it on.
+  - `experiments/probe_hahn.py`: `NullEdit(AssertionError)` for a member whose edited frame equals the base frame;
+    `run_sample` skips such a row on an ablation pair (counted as `null_edit`) and still stops on a rendered pair.
+  - Tests: `tests/test_common.py` (flag, `load_model` with a resolution mode), `tests/test_flip_pairs.py`
+    (the null-edit rule); both files pass from the draft on the login node. Goldens: the 11 probe `config.json`
+    gain `"res": null` (nothing else changes; the suite on the node is the proof).
+  - Cell files: `s0_res.txt`, `m2_internvl_reslo.txt` (-> `m2/photo_reslo/vnbench/`), `m4_internvl_reslo.txt`
+    (-> `m4/hahn/internvl3.5-8b_reslo/`). New output roots, so no fit mixes tiled and one-tile runs.
+- **S0 (`--res`), job 346912** `s0_res` (a100-public, 2h_2g, 01:45:00; REPO_ROOT = the draft): InternVL `--res lo`
+  at N = 8, photograph plain + gated (1 row per task) and the flip probe (1 pair per task); side task = the
+  draft's full CPU suite. Run dirs `outputs/_scratch/mechanism_s0/res/`. Dry-run read. Green = about 260 tokens
+  per frame, gated filler mass 0, a pair on every task, `TESTS PASSED 24/24`.
