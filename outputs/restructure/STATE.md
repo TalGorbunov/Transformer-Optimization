@@ -478,3 +478,17 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 2. first run the direct check on L27 h7 / h9 (one short GPU job) and keep whichever reading matches the model's
    own attention output, or
 3. keep the legacy recomputation for Qwen and use AttentionRows only where there is no alternative (InternVL, Gemma).
+
+### 2026-12-09 08:40 R11 draft — its GPU A/B came back IDENTICAL (recorded; R11 stays a draft behind R10)
+- **345499** `r11_parity` (n308, A100, 01:05:29; `outputs/restructure/parity_hahn/20261209_073401_345499/PARITY.md`):
+  `legacy/v3` vs `draft/r11`, MMReD seq_len_8 test, steps_in_room / char_at_frame / n_char_at_frame, 30 pairs
+  each, four arms, 12 pairs with controls: `pairs.csv` (1,620 rows), `logits.csv` (504) and `controls.csv` (1,512)
+  are equal byte for byte. The moved pair builders draw the same pairs and the generic probe gives the same numbers.
+- First CPU check of `draft/r11` (side task of 345491, n312): 18 of 21 files passed. `test_probe_golden` reported
+  the legacy flip scenarios' `config.json` (new flags and git keys) and the two new scenarios without goldens, as
+  expected; the runner echoes only a test's last 40 lines, so the regeneration diff has still to confirm that no
+  other legacy file moved. `test_diag_common` and `test_flip_pairs` failed on one assumption of mine: `who_spend`
+  (a strict argmax over per-frame counts) has no single-move flip, since one move changes one count by one and can
+  only tie the leader. The tests now pin that as a property; the generic pair does not reach argmax qtypes.
+- Not done, held with R10: the second pass on `probe_hahn.main` (one row = one function), the golden
+  regeneration and check, the final proofs on the final bytes.
