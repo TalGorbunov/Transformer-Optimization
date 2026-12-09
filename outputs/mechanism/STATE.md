@@ -354,3 +354,34 @@ and report) or `inconclusive` (with the reason).
   | 128 | 0.217 | 215 (0.460) | 265 |
 
   Run dirs `outputs/mechanism/b3/mmred/seq_len_<N>/`. The constrained rerun (346141-43) replaces these rows.
+
+### 2026-12-09 12:28 S0 for the M instruments GREEN (346153); M1–M4 submitted
+- **Job 346153** `s0_m` COMPLETED 0:26:08 on n313, CHAIN PASSED 8/8. Every instrument wrote rows:
+  - photograph, six MMReD types (Qwen-7B): plain and gated; gated filler mass 0.0000 at every layer and type.
+  - photograph on InternVL3.5 (rows through `core.attention`): VNBench plain / gated (gated filler 0.0000), MMReD
+    plain (L26: needle 0.14, fillers 0.39 on char_at_frame at N=8).
+  - generic flips (first_at_room, crowd_count, rooms_visited): 3 pairs each, render canary 72/72.
+  - video ablation pairs: 9 of 9 tasks give a pair on Qwen-7B and on InternVL3.5.
+- A caveat the smoke shows for M1's reading: for the whole-video types (rooms_visited, who_spend, and first_at_room
+  rows whose labels cover every frame) k = N, so there is no filler mass and the (s, C) fit is not identified;
+  first_at_room also has k = 0 rows (gold Nobody). For those types the testable form is the per-frame share
+  (frame mass / N, from `block_mass.csv`) against N; the k/N fit proper is for char_at_frame, steps_in_room and
+  crowd_count. To be handled in the M1 table, stated there.
+- Slots at submit: 12h_4g 1, 24h_1g 2, 24h_4g 1, 4d_1g 4, 72h_8g 1 free = nine jobs, one per slot. a100-public has
+  ~250 pending jobs of other users, so the seven A100 jobs go to `-p a100-public,l40s-public,l40s-shared`.
+  Cell files committed (`4aeaa7d`); every dry-run read.
+
+  | job | cell file | partition, QOS, wall | run dirs under `outputs/mechanism/` |
+  |---|---|---|---|
+  | 346246 | `m1_plain` (30 runs: 6 types x N = 8..128) | a100/l40s, 12h_4g, 04:00 | `m1/photo/<type>/planted_N<N>/plain/` |
+  | 346247 | `m1_gated` (24 runs: N = 8..64) | a100/l40s, 24h_1g, 05:00 | `m1/photo/<type>/planted_N<N>/gated/` |
+  | 346254 | `m1_gated_N128` (6 runs) | h200-shared --mem=96G, 72h_8g, 06:00 | same, N = 128 |
+  | 346248 | `m2_internvl` (VNBench plain N = 8..128, gated N = 16 / 64; MMReD plain 8..64, two types) | a100/l40s, 24h_1g, 05:00 | `m2/photo/{vnbench,mmred/<type>}/planted_N<N>/<arm>/` |
+  | 346249 | `m3_short` (seq 8 / 16 / 32; five types, 30 pairs, three arms) | a100/l40s, 24h_4g, 06:00 | `m3/hahn/seq_len_<N>/` |
+  | 346250 | `m3_N64` | a100/l40s, 4d_1g, 08:00 | `m3/hahn/seq_len_64/` |
+  | 346253 | `m3_N128` | h200-shared --mem=96G, 4d_1g, 14:00 | `m3/hahn/seq_len_128/` |
+  | 346251 | `m4_qwen` (VNBench N = 8..128, 20 pairs per task, plain + gated) | a100/l40s, 4d_1g, 12:00 | `m4/hahn/qwen2.5-vl-7b/planted_N<N>/` |
+  | 346252 | `m4_internvl` (N = 8..64 plain + gated; N = 128 plain only) | a100/l40s, 4d_1g, 12:00 | `m4/hahn/internvl3.5-8b/planted_N<N>/` |
+
+  The two H200 jobs queue behind ten pending jobs of other users on its one node. If they have not started by
+  tomorrow morning, N = 128 falls back to the unfenced arms on an A100 and the gated N = 128 rows are reported pending.
