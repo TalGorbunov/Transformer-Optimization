@@ -24,7 +24,7 @@ and report) or `inconclusive` (with the reason).
 | B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
-| C1 | VNBench N=64 and MMReD seq8 done; N=128 and seq64 running | 345490 (T/E); 345539-42 | `outputs/mechanism/c1/` | both finished cells in band: G - P +0.151 [0.130, 0.173] and +0.045 [0.016, 0.072] |
+| C1 | done | 345490 (T/E); 345539-42, 346351, 346442, 347187 | `outputs/mechanism/c1/` | in band on all four: G - P +0.151 / +0.192 (VNBench N=64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64), every interval excludes 0 |
 | C2 | done | 345491-93, 346584 | `outputs/mechanism/c2/` | in band on all three: far - P +0.151 of O - P +0.161 (VNBench N=64); MMReD seq 64 far - P +0.250 of O - P +0.228 |
 
 ## Log
@@ -622,3 +622,27 @@ and report) or `inconclusive` (with the reason).
   against O − P +0.228 [+0.200, +0.255]: moving the question far away does not reproduce any of the plain loss
   (far − O +0.022 [+0.006, +0.040]); neither do the original positions (original − O +0.009 [−0.010, +0.028]).
 - 346253 `m3_N128` started on the H200 at 18:37 (one command, `experiments/probe_hahn.py`, 14:00:00).
+
+### 2026-12-09 20:00 C1 complete (in band); probe changes committed (`80fd6cb`); the three reruns submitted
+- **C1 MMReD seq 64, 347187: CHAIN PASSED 11/11 (1:36:26); G_seed2 0.452. C1 is complete, all four cells in
+  band** (the G − P interval excludes 0 everywhere). Table `outputs/mechanism/c1/DECOMPOSITION.md` (cells
+  `cells.tsv`; G = the stored gate + 3 fold seeds, paired bootstrap over rows):
+
+  | cell | T | E | P | O | G (min–max of 4 fits) | G − P | G − O |
+  |---|---|---|---|---|---|---|---|
+  | VNBench N=64 | 0.250 | 0.880 | 0.717 | 0.879 | 0.868 (0.868–0.869) | +0.151 [+0.130, +0.173] | −0.011 |
+  | VNBench N=128 | 0.250 | 0.880 | 0.688 | 0.891 | 0.880 (0.879–0.881) | +0.192 [+0.168, +0.217] | −0.011 [−0.016, −0.005] |
+  | MMReD seq 8 | 0.189 | 0.640 | 0.515 | 0.634 | 0.560 (0.552–0.564) | +0.045 [+0.016, +0.072] | −0.074 [−0.092, −0.058] |
+  | MMReD seq 64 | 0.128 | 0.513 | 0.285 | 0.512 | 0.447 (0.439–0.452) | +0.162 [+0.136, +0.189] | −0.065 [−0.082, −0.049] |
+
+- 346253 `m3_N128` was PREEMPTED on the H200 at 19:41 after 1:04 (no pair measured: it never got past start-up)
+  and is pending again. With 347187 done, no chain was running: **the probe changes were committed then
+  (`80fd6cb`)**, by the rule as recorded. R12 stays a draft (346281 `r12_tests` still pending on cpu-amd).
+- **Reruns submitted 19:55** (dry-runs read; a100 / l40s; preflight: 12h_4g 3 free, 24h_1g 4 free; all pending
+  on Priority at submit):
+
+  | job | cell file | script | wall | log | results under |
+  |---|---|---|---|---|---|
+  | 347347 `m2_internvl_reslo` | `sbatch/mechanism/cells/m2_internvl_reslo.txt` (7 commands) | `experiments/probe_attention.py --res lo` | 12h_4g, 04:00 | `logs/m2_internvl_reslo-347347.out` | `outputs/mechanism/m2/photo_reslo/vnbench/planted_N<N>/<arm>/` |
+  | 347348 `m4_internvl_reslo` | `sbatch/mechanism/cells/m4_internvl_reslo.txt` (5 commands) | `experiments/probe_hahn.py --res lo` | 12h_4g, 10:00 | `logs/m4_internvl_reslo-347348.out` | `outputs/mechanism/m4/hahn/internvl3.5-8b_reslo/planted_N<N>/` |
+  | 347349 `m4_qwen` | `sbatch/mechanism/cells/m4_qwen.txt` (N = 64 only; four done markers) | `experiments/probe_hahn.py` | 24h_1g, 02:30 | `logs/m4_qwen-347349.out` | `outputs/mechanism/m4/hahn/qwen2.5-vl-7b/planted_N64/` |
