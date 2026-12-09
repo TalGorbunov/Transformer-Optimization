@@ -214,3 +214,23 @@ and report) or `inconclusive` (with the reason).
   345490 and the chains 345539–42; B2 (VNBench) 345543.
 - Not yet submitted, waiting: `b2_mmred` (cell file ready), the B1 full evaluation (after training), any resubmit
   of a chain that hits its wall.
+
+### 2026-12-09 10:17 landed (bookkeeping during the HOLD): C2 on VNBench, C1's T / E, the VNBench gate folds
+- **C2 VNBench, 345491 (N=64) and 345492 (N=128): CHAIN PASSED 3/3 each. In band** (far-question alone does not
+  reproduce the plain loss). Oracle kept sets (exact set on every row), frozen two-pass read, three position modes:
+
+  | cell | rows | packed-far-question | spread-adjacent-question | original | run dirs |
+  |---|---|---|---|---|---|
+  | N=64 | 1,344 | 0.868 [0.850, 0.886] | 0.840 [0.820, 0.860] | 0.830 [0.810, 0.850] | `outputs/mechanism/c2/vnbench_N64/<mode>/` |
+  | N=128 | 1,198 | 0.870 [0.851, 0.889] | 0.835 [0.815, 0.855] | 0.831 [0.810, 0.852] | `outputs/mechanism/c2/vnbench_N128/<mode>/` |
+
+  Stored references at N=64: plain 0.717, packed oracle 0.877. Moving the question far costs about 1 point of the
+  16-point plain loss; original frame positions cost 3 to 4. Paired intervals against C1's O and P follow when the
+  C1 chains land (`decomposition_table.py`). MMReD seq64 (345493) is still running.
+- **C1 T / E, 345490: CHAIN PASSED 6/6.** T (question alone) / E (evidence frames only):
+  VNBench 0.250 (338/1350) / 0.880 (1188/1350); MMReD seq8 0.189 (227/1200) / 0.640 (731/1142);
+  MMReD seq64 0.128 (153/1200) / 0.513 (614/1198). Run dirs `outputs/mechanism/c1/{vnbench,mmred_seq8,mmred_seq64}/{T,E}/`.
+- Side task of 345490: the 15 VNBench gate fits (3 seeds x 5 folds) finished, exit 0
+  (`outputs/mechanism/c1/gates/vnbench/seed{0,1,2}/`).
+- Still running at this time: B1 trainers 344086-88 and previews 345502-04; B3 345474-76; C2 MMReD 345493;
+  C1 chains 345539-42; B2 VNBench 345543. Nothing new submitted (HOLD stands).
