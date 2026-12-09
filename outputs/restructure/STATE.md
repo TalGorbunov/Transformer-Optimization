@@ -549,3 +549,12 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 - R10's GPU rule as restated: masses within 2e-3 of the legacy reading at L12–L24 (holds), and within 2e-3 of the
   kernel at every layer (holds, 1.3e-4). Committed as the labelled behaviour change (hash in the table).
 - Next: R11 (draft patched with the second pass; goldens to regenerate; CPU suite and GPU A/B on the final bytes).
+
+### 2026-12-09 11:06 R11 — final proofs submitted (job 345859)
+- `draft/r11` now carries the second pass (`MMReD.stratum` reads `NUMERIC_QTYPES`; the argmax note in
+  `mmred_flips.py`; `probe_hahn`: `Tally`, `run_sample`, `main` at 50 lines). pyflakes clean, lines <= 120.
+- **Job 345859** `r11_final` (a100-public, 24h_1g, 03:00:00): `sbatch/parity_hahn.sbatch` with SIDE_B = the draft
+  (the GPU A/B on the final bytes: MMReD seq 8, three legacy types, 30 pairs, four arms) and, as its side task on
+  the same node (the goldens' CPU family), first `GOLDEN_UPDATE=1` for `test_probe_golden`, then the whole CPU suite
+  of the draft. Green = PARITY IDENTICAL (or medians inside the replay floor), suite 21/21, and the golden diff
+  against the working tree = the three legacy hahn `config.json` + the two new scenario dirs, nothing else.
