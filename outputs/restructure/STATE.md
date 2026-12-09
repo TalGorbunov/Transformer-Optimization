@@ -48,8 +48,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R3 | green | `382ec4e` | legacy/v3 vs root, one GPU: 4/4 cells IDENTICAL on (qid, raw, pred, kept) (jobs 344050, 344316, a100 n309); side A inside every stored interval |
 | R4 | green | `cb88c20` | units 14/14 (344318); evaluate goldens 30/30 (344329); capture + probe goldens 2/2 on the goldens' CPU family (344564, n306) |
 | R5 | green | `7cc4a05` | units 14/14 (344331); evaluate goldens 30/30 (344330); capture + probe goldens 2/2 (344565, n306); proofs ran on `draft/r5`, byte-equal to the commit |
-| R6 | green | (this commit) | units 16/16 (344344 + 344745 + 344844); evaluate goldens 30/30 (344345); capture + probe goldens 2/2 (344566, n306); `.json` goldens compared by value; proofs on `draft/r6`, byte-equal to the commit |
-| R7 | pending | | |
+| R6 | green | `21606df` | units 16/16 (344344 + 344745 + 344844); evaluate goldens 30/30 (344345); capture + probe goldens 2/2 (344566, n306); `.json` goldens compared by value; proofs on `draft/r6`, byte-equal to the commit |
+| R7 | green | (this commit) | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
 | R8 | pending | | |
 | R9 | pending | | |
 | R10 | pending | | |
@@ -330,3 +330,12 @@ passed (344567, n306), `test_method` passed (344746); the probe golden and six u
   `config.json` / `meta.json` / `auc.json` are compared as parsed JSON.
 - Runner check: with the isolation fix a test file costs seconds after the first import (344813: `test_method`
   12 s, `test_model` 11 s); the per-file reference **344331** and the one-process jobs agree on every file both ran.
+
+### 2026-12-09 04:28 R7 — GREEN
+- `draft/r7` copied into the working tree; `diff -r` against the draft: empty.
+- Units 17/17 (one-process mode): **344346** (attention … metrics, then the 2 h wall), **344746** (`test_method`,
+  common, metrics, mmred, model, prompt; then the runner's namespace crash), **344845** (prompt, readout).
+- Goldens: evaluate 30/30, every `eval.csv` / `summary.csv` / `report.txt` byte-equal (**344347**); capture +
+  probe 2/2 (**344567**, n306). No golden file changed.
+- GPU A/B (R3's wrapper, side B = `draft/r7`): 4/4 cells IDENTICAL on (qid, raw, pred, kept), 700 rows
+  (**344348**, **344349**; table above).

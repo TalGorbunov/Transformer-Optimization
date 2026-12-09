@@ -61,9 +61,10 @@ import argparse
 import csv
 import sys
 import time
-from dataclasses import replace
+from collections import Counter
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import torch
 
@@ -71,360 +72,448 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from core.backbones import BackboneSpec  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
-from core.backbones.runtime import get_layers  # noqa: E402
+from core.data import Sample  # noqa: E402
 from core.data.videoqa import UNIT_OFFSETS  # noqa: E402
-from core.fastpath import fenced_forward  # noqa: E402
-from core.fence import FenceHooks, greedy_decode  # noqa: E402
-from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, ReadGeometry, Reader, answer_of,  # noqa: E402
-                         first_logits_dense, first_logits_fenced, kept_indices, kept_sample, letter_readout,
-                         load_gate, load_kept_sets, merge_kept_runs, option_letters, two_pass_read)
+from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, LinearGate, PassResult, ReadGeometry,  # noqa: E402
+                         Reader, SkipRow, answer_of, kept_indices, kept_sample, load_gate, load_kept_sets,
+                         make_reader, one_pass, option_letters, read, two_pass)
 from core.metrics import bootstrap_ci  # noqa: E402
-from core.prompt import ARMS, LAYOUTS, build_messages  # noqa: E402
-from experiments._common import (add_data_args, add_model_args, add_row_args, load_model, new_run_dir,  # noqa: E402
-                                 resolve_backbone, resolve_data, select_rows, write_config)
+from core.prompt import ARMS, LAYOUTS, Arm  # noqa: E402
+from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, load_model,  # noqa: E402
+                                 new_run_dir, resolve_backbone, resolve_data, select_rows, write_config)
+
+PROGRESS_EVERY = 25                 # rows between two progress lines
+RAW_CSV_CHARS = 160                 # eval.csv keeps the head of the generated text
+FLAGS_ARM = "flags"                 # the name of an arm spelled out with --layout / --fence / --gate
+SUMMARY_HEADER = ("group", "n", "correct", "acc", "ci_lo", "ci_hi")
+SummaryRow = Tuple[Any, ...]        # one summary.csv row, in SUMMARY_HEADER's order
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    add_data_args(ap)
-    add_model_args(ap)
-    add_row_args(ap, limit=0, limit_help="rows after stratified_order (class-interleaved); 0 = all")
-    ap.add_argument("--qids-file", type=Path, default=None, help="one qid per line; pins the rows and their order")
-    ap.add_argument("--limit-per-qtype", type=int, default=0, help="rows per qtype in JSON order (legacy semantics)")
-    ap.add_argument("--per-qtype", type=int, default=0, help="rows per qtype after a per-qtype stratified_order (the S1-S3 row budget)")
-    ap.add_argument("--arm", choices=sorted(ARMS), default=None, help="(layout, fence, gate) triple; replaces the three flags")
-    ap.add_argument("--layout", choices=LAYOUTS, default=None, help="default: paper (frames, then the question)")
-    ap.add_argument("--fence", action="store_true", help="every frame in its own block, per-block position reset")
-    ap.add_argument("--gate", choices=["none", "oracle"], default=None)
-    ap.add_argument("--gate-npz", type=Path, default=None, help="a fitted gate (gate_fit.py --save-gate: layer in legacy numbering, mu, sd, w, b) replaces the arm's oracle on the batched path (--fast): run dir column n_evid = blocks kept, gate_fp / gate_fn vs the labels")
-    ap.add_argument("--two-pass", action="store_true",
-                    help="THE METHOD's read: the fenced gated scan (--fast --arm gated [--gate-npz]) decides the kept "
-                         "frames, then they are read unfenced in the official layout; eval.csv column kept = their indices")
-    ap.add_argument("--two-pass-positions", choices=POSITION_MODES, default="packed",
-                    help="packed = the kept frames as a k-frame prompt; original = every token at the position it had in "
-                         "the full N-frame prompt (variant 2); reset = block 0's positions for every kept block; "
-                         "packed-far-question / spread-adjacent-question = the two halves of 'original'")
-    ap.add_argument("--two-pass-mask", choices=MASK_MODES, default="causal",
-                    help="fenced = the kept frames cannot attend each other (block-diagonal), the question sees all")
-    ap.add_argument("--two-pass-captions", choices=CAPTION_MODES, default="none",
-                    help="timestamps = a fixed-width '<0012.3 seconds>' text before each kept frame (ablation layout)")
-    ap.add_argument("--merge-kept-runs", action="store_true",
-                    help="two-pass: read one kept frame per NEEDLE_DUR window of video time (a dense grid samples a "
-                         "1 s needle several times); eval.csv n_read = frames read, n_evid stays the gate's count")
-    ap.add_argument("--kept-from", nargs="+", type=Path, default=None,
-                    help="two-pass without a scan: re-read the kept sets of finished two-pass runs (their eval.csv `kept` "
-                         "column, rows matched by qid) with THIS backbone; rows absent from the files are skipped")
-    ap.add_argument("--readout", choices=("generate", "letters"), default="generate",
-                    help="letters = forced choice among the option letters at the first answer token "
-                         "(their logits; no parsing; MCQ datasets only)")
-    ap.add_argument("--max-new-tokens", type=int, default=24)
-    ap.add_argument("--max-seq-tokens", type=int, default=24000, help="refuse the dense fenced path above this")
-    ap.add_argument("--fast", action="store_true", help="fenced arms through the batched path (core.fastpath): no mask, "
-                    "per-frame encoding, the read sees prefix + kept blocks only")
-    ap.add_argument("--chunk-tokens", type=int, default=16000, help="--fast: tokens per batch of blocks")
-    ap.add_argument("--res", choices=("lo", "hi"), default=None, help="UNIT baseline: the backbone's named resolution mode (replaces --max-pixels)")
-    ap.add_argument("--unit", choices=sorted(UNIT_OFFSETS), default=None,
-                    help="UNIT baseline, regime E: only the evidence units, read at this unit (video: names the split; MMReD: 'frame' on --config)")
-    ap.add_argument("--no-frames", action="store_true", help="UNIT baseline, regime T: the question alone, no image")
-    ap.add_argument("--output", type=Path, required=True)
-    args = ap.parse_args()
+@dataclass(frozen=True)
+class EvalPlan:
+    """What the command line decides before any row is loaded."""
+    data: DataSelection
+    backbone: BackboneSpec
+    arm: Arm                               # layout, fence and the arm's own gate (none | oracle)
+    gate: str                              # none | oracle | model (a --gate-npz gate in the oracle's place)
+    gate_fn: Optional[LinearGate]
+    gate_layers: Sequence[int]             # decoder modules whose slot states the fitted gate reads
+    geometry: ReadGeometry                 # the two-pass read's ablation knobs
+    regime: str                            # "" (the full prompt) | T | E-<unit>
+    read: str                              # one-pass | two-pass<geometry tag>
+    run_tag: str                           # the run dir's name after its timestamp
 
-    # ---- dataset + backbone
-    data = resolve_data(args, unit=args.unit)
-    spec, data_root, split_name = data.spec, data.data_root, data.split_name
-    bspec = resolve_backbone(args)
-    if args.no_frames and (args.unit is not None or args.fast or args.fence or args.gate not in (None, "none")):
-        raise SystemExit("--no-frames is the unfenced text-only regime; no --unit/--fast/--fence/--gate")
-    if args.unit is not None and (args.fast or args.fence or args.gate not in (None, "none")):
-        raise SystemExit("--unit is the unfenced evidence-only regime; no --fast/--fence/--gate")
-    if args.res and args.max_pixels:
-        raise SystemExit("give --res or --max-pixels, not both")
 
-    # ---- resolve the eval contract
+@dataclass(frozen=True)
+class EvalRows:
+    """The rows to run, and what the selection dropped."""
+    samples: List[Sample]
+    qids_missing: int                      # qids of --qids-file that the split does not hold
+    without_evidence: int                  # --unit on a dataset without evidence splits: rows with no evidence frame
+
+
+@dataclass(frozen=True)
+class RowRead:
+    """One row's answer before scoring, with the read path's own eval.csv columns and progress detail."""
+    raw: str
+    first_logits: Optional[torch.Tensor]
+    columns: Dict[str, Any]
+    progress: str
+
+
+@dataclass(frozen=True)
+class EvalOutcome:
+    """Everything the row loop produced."""
+    records: List[Dict[str, Any]]          # eval.csv rows
+    used: List[Sample]                     # the samples behind `records`, in order
+    preds: List[Optional[str]]
+    counts: Dict[str, int]                 # gold_mismatch, parse_fail and the SkipRow reasons
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_data_args(parser.add_argument_group("data"))
+    add_model_args(parser.add_argument_group("backbone"))
+    rows = parser.add_argument_group("rows (the first budget that is set: --qids-file, --limit-per-qtype, --per-qtype)")
+    add_row_args(rows, limit=0, limit_help="rows after stratified_order (class-interleaved); 0 = all")
+    rows.add_argument("--qids-file", type=Path, default=None, help="one qid per line; pins the rows and their order")
+    rows.add_argument("--limit-per-qtype", type=int, default=0, help="rows per qtype in JSON order (legacy semantics)")
+    rows.add_argument("--per-qtype", type=int, default=0,
+                      help="rows per qtype after a per-qtype stratified_order (the S1-S3 row budget)")
+    contract = parser.add_argument_group("eval contract")
+    contract.add_argument("--arm", choices=sorted(ARMS), default=None,
+                          help="(layout, fence, gate) triple; replaces the three flags")
+    contract.add_argument("--layout", choices=LAYOUTS, default=None, help="default: paper (frames, then the question)")
+    contract.add_argument("--fence", action="store_true", help="every frame in its own block, per-block position reset")
+    contract.add_argument("--gate", choices=["none", "oracle"], default=None)
+    contract.add_argument("--gate-npz", type=Path, default=None,
+                          help="a fitted gate (gate_fit.py --save-gate: layer in legacy numbering, mu, sd, w, b) "
+                               "replaces the arm's oracle on the batched path (--fast): run dir column n_evid = blocks "
+                               "kept, gate_fp / gate_fn vs the labels")
+    contract.add_argument("--fast", action="store_true",
+                          help="fenced arms through the batched path (core.fastpath): no mask, per-frame encoding, the "
+                               "read sees prefix + kept blocks only")
+    contract.add_argument("--chunk-tokens", type=int, default=16000, help="--fast: tokens per batch of blocks")
+    contract.add_argument("--max-seq-tokens", type=int, default=24000, help="refuse the dense fenced path above this")
+    add_two_pass_args(parser.add_argument_group("two-pass read (THE METHOD)"))
+    readout = parser.add_argument_group("readout")
+    readout.add_argument("--readout", choices=("generate", "letters"), default="generate",
+                         help="letters = forced choice among the option letters at the first answer token "
+                              "(their logits; no parsing; MCQ datasets only)")
+    readout.add_argument("--max-new-tokens", type=int, default=24)
+    unit = parser.add_argument_group("UNIT baseline")
+    unit.add_argument("--res", choices=("lo", "hi"), default=None,
+                      help="the backbone's named resolution mode (replaces --max-pixels)")
+    unit.add_argument("--unit", choices=sorted(UNIT_OFFSETS), default=None,
+                      help="regime E: only the evidence units, read at this unit (video: names the split; MMReD: "
+                           "'frame' on --config)")
+    unit.add_argument("--no-frames", action="store_true", help="regime T: the question alone, no image")
+    parser.add_argument("--output", type=Path, required=True)
+    return parser
+
+
+def add_two_pass_args(group: Any) -> None:
+    group.add_argument("--two-pass", action="store_true",
+                       help="the fenced gated scan (--fast --arm gated [--gate-npz]) decides the kept frames, then "
+                            "they are read unfenced in the official layout; eval.csv column kept = their indices")
+    group.add_argument("--two-pass-positions", choices=POSITION_MODES, default="packed",
+                       help="packed = the kept frames as a k-frame prompt; original = every token at the position it "
+                            "had in the full N-frame prompt (variant 2); reset = block 0's positions for every kept "
+                            "block; packed-far-question / spread-adjacent-question = the two halves of 'original'")
+    group.add_argument("--two-pass-mask", choices=MASK_MODES, default="causal",
+                       help="fenced = the kept frames cannot attend each other (block-diagonal), the question sees all")
+    group.add_argument("--two-pass-captions", choices=CAPTION_MODES, default="none",
+                       help="timestamps = a fixed-width '<0012.3 seconds>' text before each kept frame (an "
+                            "ablation layout)")
+    group.add_argument("--merge-kept-runs", action="store_true",
+                       help="read one kept frame per NEEDLE_DUR window of video time (a dense grid samples a 1 s "
+                            "needle several times); eval.csv n_read = frames read, n_evid stays the gate's count")
+    group.add_argument("--kept-from", nargs="+", type=Path, default=None,
+                       help="two-pass without a scan: re-read the kept sets of finished two-pass runs (their eval.csv "
+                            "`kept` column, rows matched by qid) with THIS backbone; rows absent from the files are "
+                            "skipped")
+
+
+# ------------------------------------------------------------------ the plan
+
+def arm_of(args: argparse.Namespace) -> Arm:
+    """--arm, or the arm that --layout / --fence / --gate spell out."""
     if args.arm is not None:
         if args.layout is not None or args.fence or args.gate is not None:
             raise SystemExit("--arm replaces --layout/--fence/--gate; do not combine")
-        arm = ARMS[args.arm]
-        layout, fence, gate = arm.layout, arm.fence, arm.gate
-    else:
-        layout = args.layout or "paper"
-        fence = bool(args.fence)
-        gate = args.gate or "none"
-    if gate == "oracle" and not fence:
+        return ARMS[args.arm]
+    arm = Arm(FLAGS_ARM, args.layout or "paper", bool(args.fence), args.gate or "none")
+    if arm.gate == "oracle" and not arm.fence:
         raise SystemExit("--gate oracle requires --fence (the gate hides blocks)")
-    gate_fn, gate_layers = None, ()
-    if args.gate_npz is not None:
-        if not (fence and args.fast):
-            raise SystemExit("--gate-npz needs a fenced arm on the batched path (--fast)")
-        gate, (gate_fn, gate_layers) = "model", load_gate(args.gate_npz)
-    if args.kept_from is not None and (not args.two_pass or args.fast or fence):
+    return arm
+
+
+def check_read_flags(args: argparse.Namespace, arm: Arm, gate: str, geometry: ReadGeometry) -> None:
+    """Exit on a combination of read flags that names no run."""
+    if args.kept_from is not None and (not args.two_pass or args.fast or arm.fence):
         raise SystemExit("--kept-from is a scan-free two-pass read: --two-pass --arm plain, no --fast")
     if args.two_pass and args.kept_from is None and not (args.fast and gate != "none"):
         raise SystemExit("--two-pass needs the batched fenced scan with a gate: --fast --arm gated [--gate-npz]")
-    geometry = ReadGeometry(args.two_pass_positions, args.two_pass_mask, args.two_pass_captions)
     if not geometry.is_plain and not args.two_pass:
-        raise SystemExit("--two-pass-positions / --two-pass-mask / --two-pass-captions shape the two-pass read: add --two-pass")
+        raise SystemExit("--two-pass-positions / --two-pass-mask / --two-pass-captions shape the two-pass read: "
+                         "add --two-pass")
     if args.merge_kept_runs and not args.two_pass:
         raise SystemExit("--merge-kept-runs is a two-pass read: add --two-pass")
-    if args.fast and not fence:
+    if args.fast and not arm.fence:
         raise SystemExit("--fast is the batched FENCED path; it needs a fenced arm")
-    regime = "T" if args.no_frames else (f"E-{args.unit}" if args.unit else "")
-    read = f"two-pass{geometry.tag or '/packed'}" if args.two_pass else "one-pass"
-    kept_tag = "_kept-from" if args.kept_from is not None else ""
-    twopass_tag = ("_twopass" + geometry.tag + ("_merged" if args.merge_kept_runs else "") + kept_tag) if args.two_pass else ""
-    run_dir = new_run_dir(args.output, f"faithful{'_fast' if args.fast else ''}"
-                                       f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
-                                       f"{'_' + regime if regime else ''}{'_res' + args.res if args.res else ''}"
-                                       f"{twopass_tag}{'_letters' if args.readout == 'letters' else ''}")
-    cfg = {**vars(args), "frame_set": spec.frame_set, "dataset": spec.name, "backbone": bspec.name, "model_id": bspec.model_id, "split_name": split_name,
-           "data_root": str(data_root), "layout": layout, "fence": fence, "gate": gate, "regime": regime or "full",
-           "read": read}
 
-    # ---- rows
-    samples = spec.load(data_root, split_name, args.qtypes)
+
+def run_tag_of(args: argparse.Namespace, regime: str, geometry: ReadGeometry) -> str:
+    """faithful[_fast][_mp<N>][_<regime>][_res<mode>][_twopass<geometry>[_merged][_kept-from]][_letters]: the run
+    dir's name after its timestamp. Table scripts glob on these tags; never rename one."""
+    kept_tag = "_kept-from" if args.kept_from is not None else ""
+    merged_tag = "_merged" if args.merge_kept_runs else ""
+    twopass_tag = ("_twopass" + geometry.tag + merged_tag + kept_tag) if args.two_pass else ""
+    return (f"faithful{'_fast' if args.fast else ''}"
+            f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
+            f"{'_' + regime if regime else ''}{'_res' + args.res if args.res else ''}"
+            f"{twopass_tag}{'_letters' if args.readout == 'letters' else ''}")
+
+
+def plan_of(args: argparse.Namespace) -> EvalPlan:
+    """The flags as one EvalPlan; every combination that names no run exits here, before data or model load."""
+    data = resolve_data(args, unit=args.unit)
+    backbone = resolve_backbone(args)
+    gated_flags = args.fast or args.fence or args.gate not in (None, "none")
+    if args.no_frames and (args.unit is not None or gated_flags):
+        raise SystemExit("--no-frames is the unfenced text-only regime; no --unit/--fast/--fence/--gate")
+    if args.unit is not None and gated_flags:
+        raise SystemExit("--unit is the unfenced evidence-only regime; no --fast/--fence/--gate")
+    if args.res and args.max_pixels:
+        raise SystemExit("give --res or --max-pixels, not both")
+    arm = arm_of(args)
+    gate, gate_fn, gate_layers = arm.gate, None, ()
+    if args.gate_npz is not None:
+        if not (arm.fence and args.fast):
+            raise SystemExit("--gate-npz needs a fenced arm on the batched path (--fast)")
+        gate, (gate_fn, gate_layers) = "model", load_gate(args.gate_npz)
+    geometry = ReadGeometry(args.two_pass_positions, args.two_pass_mask, args.two_pass_captions)
+    check_read_flags(args, arm, gate, geometry)
+    regime = "T" if args.no_frames else (f"E-{args.unit}" if args.unit else "")
+    read_name = f"two-pass{geometry.tag or '/packed'}" if args.two_pass else "one-pass"
+    return EvalPlan(data=data, backbone=backbone, arm=arm, gate=gate, gate_fn=gate_fn, gate_layers=gate_layers,
+                    geometry=geometry, regime=regime, read=read_name, run_tag=run_tag_of(args, regime, geometry))
+
+
+def config_of(args: argparse.Namespace, plan: EvalPlan) -> Dict[str, Any]:
+    """config.json before the rows are known: the flags, then what they resolved to."""
+    data = plan.data
+    return {**vars(args), "frame_set": data.spec.frame_set, "dataset": data.spec.name, "backbone": plan.backbone.name,
+            "model_id": plan.backbone.model_id, "split_name": data.split_name, "data_root": str(data.data_root),
+            "layout": plan.arm.layout, "fence": plan.arm.fence, "gate": plan.gate, "regime": plan.regime or "full",
+            "read": plan.read}
+
+
+# ------------------------------------------------------------------ rows
+
+def rows_of(args: argparse.Namespace, plan: EvalPlan) -> EvalRows:
+    """Load the split and apply the row budget, then the regime (evidence frames only / no frames)."""
+    spec, split_name = plan.data.spec, plan.data.split_name
+    samples = spec.load(plan.data.data_root, split_name, args.qtypes)
     # a qid may be absent without error under --unit (rows without evidence units) and in a row-skipping split
-    selection = select_rows(samples, data, qtypes=args.qtypes, seed=args.seed, qids_file=args.qids_file,
+    selection = select_rows(samples, plan.data, qtypes=args.qtypes, seed=args.seed, qids_file=args.qids_file,
                             strict_qids=args.unit is None and not spec.skips_rows(split_name), limit=args.limit,
                             limit_per_qtype=args.limit_per_qtype, per_qtype=args.per_qtype)
     samples = selection.samples
-    if selection.qids_missing:
-        cfg["qids_missing"] = selection.qids_missing
-    n_no_evidence = 0
-    if args.unit is not None and "evidence" not in spec.protocols:     # MMReD: the config split reduced to its evidence frames
+    without_evidence = 0
+    if args.unit is not None and "evidence" not in spec.protocols:     # no evidence split: reduce the config split
         if args.unit != "frame":
             raise SystemExit(f"{spec.name} has one unit (a frame); --unit frame")
-        reduced = [spec.evidence_only(s) for s in samples]
-        n_no_evidence = sum(1 for r in reduced if r is None)
-        samples = [r for r in reduced if r is not None]
+        reduced = [spec.evidence_only(sample) for sample in samples]
+        without_evidence = sum(1 for sample in reduced if sample is None)
+        samples = [sample for sample in reduced if sample is not None]
     if args.no_frames:
-        samples = [replace(s, frame_paths=(), evidence=None, meta={**s.meta, "protocol": "text"}) for s in samples]
-    cfg["rows_without_evidence"] = n_no_evidence
+        samples = [replace(sample, frame_paths=(), evidence=None, meta={**sample.meta, "protocol": "text"})
+                   for sample in samples]
     if args.readout == "letters" and samples:
         option_letters(samples[0])                       # lettered choices are required; fail before the model loads
-    write_config(run_dir, cfg)
-    print(f"[rows] {len(samples)} from {spec.name}/{split_name} backbone={bspec.name} layout={layout} fence={fence} "
-          f"gate={gate} regime={regime or 'full'} read={read} readout={args.readout} "
-          f"load={getattr(spec, 'last_load', {}) or 'n/a'}", flush=True)
+    return EvalRows(samples, selection.qids_missing, without_evidence)
 
-    # ---- model
-    rt = load_model(bspec, max_pixels=args.max_pixels)
-    model, processor, tok = rt.model, rt.processor, rt.tokenizer
-    base_model = model                                    # positions (get_rope_index) come from the HF model
-    layers = get_layers(model)
-    sid = bb.special_ids(bspec, tok)
-    eos_id = int(tok.eos_token_id)
-    readout = letter_readout(tok) if args.readout == "letters" else None
-    res_kwargs = bb.set_resolution(bspec, processor, args.res)
-    if res_kwargs:
-        cfg["res_kwargs"] = res_kwargs
-        write_config(run_dir, cfg)
-        print(f"[model] resolution mode {args.res}: {res_kwargs}", flush=True)
-    needs_hooks = (fence and not args.fast) or (args.two_pass and not geometry.is_plain)
-    hooks = FenceHooks(layers).install() if needs_hooks else None
-    max_new = args.max_new_tokens
-    stop_fn = spec.stop_decoding
-    reader = Reader(model=model, base_model=base_model, tokenizer=tok, processor=processor, bspec=bspec, spec=spec,
-                    sid=sid, hooks=hooks, readout=readout, max_new=max_new, eos_id=eos_id, stop_fn=stop_fn,
-                    device=rt.device)
 
-    # ---- loop
-    records: List[Dict[str, Any]] = []
-    preds: List[Optional[str]] = []
-    used: List[Any] = []
-    n_gold_mismatch = n_gate_skip = n_layout_skip = n_parse_fail = n_too_long = 0
-    t0 = time.time()
+# ------------------------------------------------------------------ one row
+
+def keep_errors(keep: Sequence[bool], evidence: Any) -> Tuple[int, int]:
+    """(false positives, false negatives) of a keep list against the evidence labels."""
+    false_positives = sum(kept and t not in evidence for t, kept in enumerate(keep))
+    false_negatives = sum((not kept) and t in evidence for t, kept in enumerate(keep))
+    return false_positives, false_negatives
+
+
+def reread_stored(plan: EvalPlan, reader: Reader, sample: Sample, kept_sets: Dict[str, List[int]]) -> RowRead:
+    """--kept-from: this reader over the kept set an earlier scan stored, no scan."""
+    if sample.qid not in kept_sets:
+        raise SkipRow("gate_skip")
+    stored = kept_sets[sample.qid]
+    read_keep = [t in stored for t in range(sample.n_frames)]
+    raw, first_logits, n_tokens = read(reader, kept_sample(sample, read_keep), plan.geometry)
+    labelled = sample.evidence is not None
+    columns = {"n_evid": len(stored), "kept": kept_indices(read_keep), "n_read": sum(read_keep),
+               "gate_fp": "" if not labelled else sum(t not in sample.evidence for t in stored),
+               "gate_fn": "" if not labelled else sum(t not in stored for t in sample.evidence),
+               "tokens": n_tokens}
+    return RowRead(raw, first_logits, columns, f" read {n_tokens} tok")
+
+
+def batched_columns(plan: EvalPlan, sample: Sample, result: PassResult) -> Dict[str, Any]:
+    """The batched path's eval.csv columns: the gate's count, the frames read, and (fitted gate on labelled rows)
+    the gate's and the read's errors against the labels."""
+    gated = result.gate_keep is not None
+    judged = plan.gate == "model" and sample.evidence is not None
+    gate_fp, gate_fn = keep_errors(result.gate_keep, sample.evidence) if judged else ("", "")
+    read_fp, read_fn = keep_errors(result.read_keep, sample.evidence) if judged else ("", "")
+    return {"n_evid": sum(result.gate_keep) if gated else "",
+            "kept": kept_indices(result.read_keep) if gated else "",
+            "n_read": sum(result.read_keep) if gated else "",
+            "gate_fp": gate_fp, "gate_fn": gate_fn, "read_fp": read_fp, "read_fn": read_fn,
+            "tokens": result.tokens, "tokens_per_frame": result.tokens_per_frame}
+
+
+def dense_columns(result: PassResult) -> Dict[str, Any]:
+    """The dense path's eval.csv columns."""
+    gated = result.gate_keep is not None
+    return {"n_evid": sum(result.gate_keep) if gated else "", "kept": kept_indices(result.gate_keep) if gated else "",
+            "tokens": result.tokens, "tokens_per_frame": ""}
+
+
+def run_row(args: argparse.Namespace, plan: EvalPlan, reader: Reader, sample: Sample,
+            kept_sets: Optional[Dict[str, List[int]]]) -> RowRead:
+    """Read one row on the path the flags chose; SkipRow (core.method) when the path cannot read it."""
+    if kept_sets is not None:
+        return reread_stored(plan, reader, sample, kept_sets)
+    if not args.fast:
+        result = one_pass(reader, sample, plan.arm, fast=False, max_seq_tokens=args.max_seq_tokens)
+        return RowRead(result.raw, result.first_logits, dense_columns(result), "")
+    if args.two_pass:                                    # the scan only decides; the kept frames are read unfenced
+        result = two_pass(reader, sample, plan.gate_fn, plan.geometry, merge_runs=args.merge_kept_runs,
+                          layout=plan.arm.layout, capture_layers=plan.gate_layers, chunk_tokens=args.chunk_tokens)
+    else:
+        result = one_pass(reader, sample, plan.arm, plan.gate_fn, fast=True, capture_layers=plan.gate_layers,
+                          chunk_tokens=args.chunk_tokens, max_seq_tokens=args.max_seq_tokens)
+    progress = f" read {result.tokens} tok, {result.tokens_per_frame}/frame"
+    return RowRead(result.raw, result.first_logits, batched_columns(plan, sample, result), progress)
+
+
+def record_of(sample: Sample, raw: str, pred: Optional[str], margin: str, correct: bool,
+              path_columns: Dict[str, Any]) -> Dict[str, Any]:
+    """One eval.csv row: the shared head, the read path's own columns, then k / unit_eff. The paths differ in which
+    columns they write and in what order; both are the csv's contract (never rename, add only at the end)."""
+    return {"qid": sample.qid, "qtype": sample.qtype, "seq_len": sample.n_frames, "atype": sample.meta.get("atype", ""),
+            "gold": sample.answer, "raw": raw[:RAW_CSV_CHARS].replace("\n", "\\n"),
+            "pred": "" if pred is None else pred,
+            "correct": int(correct), "parse_ok": int(pred is not None), "letter_margin": margin,
+            **path_columns, "k": sample.meta.get("k", ""), "unit_eff": sample.meta.get("unit_eff", "")}
+
+
+def run_rows(args: argparse.Namespace, plan: EvalPlan, reader: Reader, samples: Sequence[Sample]) -> EvalOutcome:
+    """The row loop: verify, read, score, record."""
+    spec = plan.data.spec
+    outcome = EvalOutcome(records=[], used=[], preds=[], counts=Counter())
     kept_sets = load_kept_sets(args.kept_from) if args.kept_from is not None else None
-    for i, s in enumerate(samples):
-        if not spec.verify(s):
-            n_gold_mismatch += 1
-        if kept_sets is not None:                        # --kept-from: this reader over a stored kept set, no scan
-            if s.qid not in kept_sets:
-                n_gate_skip += 1
-                continue
-            stored = kept_sets[s.qid]
-            read_keep = [t in stored for t in range(s.n_frames)]
-            raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
-            pred, margin = answer_of(readout, spec, s, raw, first_logits)
-            ok = pred is not None
-            correct = spec.match(pred, s)
-            n_parse_fail += not ok
-            used.append(s)
-            preds.append(pred)
-            labelled = s.evidence is not None
-            records.append({"qid": s.qid, "qtype": s.qtype, "seq_len": s.n_frames, "atype": s.meta.get("atype", ""),
-                            "gold": s.answer, "raw": raw[:160].replace("\n", "\\n"), "pred": "" if pred is None else pred,
-                            "correct": int(correct), "parse_ok": int(ok), "letter_margin": margin,
-                            "n_evid": len(stored), "kept": kept_indices(read_keep), "n_read": sum(read_keep),
-                            "gate_fp": "" if not labelled else sum(t not in s.evidence for t in stored),
-                            "gate_fn": "" if not labelled else sum(t not in stored for t in s.evidence),
-                            "tokens": n_tokens, "k": s.meta.get("k", ""), "unit_eff": s.meta.get("unit_eff", "")})
-            if (i + 1) % 25 == 0:
-                acc = sum(x["correct"] for x in records) / max(1, len(records))
-                print(f"  {i + 1}/{len(samples)} acc={acc:.3f} read {n_tokens} tok ({time.time() - t0:.0f}s)", flush=True)
+    started = time.time()
+    for index, sample in enumerate(samples):
+        if not spec.verify(sample):
+            outcome.counts["gold_mismatch"] += 1
+        try:
+            row = run_row(args, plan, reader, sample, kept_sets)
+        except SkipRow as skip:
+            outcome.counts[skip.reason] += 1
+            if skip.detail:
+                print(f"  [skip] {sample.qid}: {skip.detail}", flush=True)
             continue
-        if args.fast:
-            n = s.n_frames
-            keep = None
-            if gate == "oracle":
-                if s.evidence is None:
-                    n_gate_skip += 1
-                    continue
-                keep = [t in s.evidence for t in range(n)]
-            elif gate == "model":
-                keep = gate_fn
-            try:
-                r = fenced_forward(bspec, model, base_model, processor, list(s.frame_paths), spec.question_text(s),
-                                   layout=layout, system_prompt=spec.system_prompt, keep=keep,
-                                   capture_layers=gate_layers, decode=not args.two_pass, max_new=max_new,
-                                   stop_fn=stop_fn, chunk_tokens=args.chunk_tokens, max_read_tokens=args.max_seq_tokens)
-            except ValueError as exc:
-                if "read too long" in str(exc):
-                    n_too_long += 1
-                    continue
-                n_layout_skip += 1
-                print(f"  [skip] {s.qid}: {exc}", flush=True)
-                continue
-            raw, first_logits, n_tokens = r.text, r.first_logits, r.tokens_read
-            read_keep = r.keep
-            if args.two_pass:                            # the scan only decided; the kept frames are read unfenced
-                if args.merge_kept_runs:
-                    read_keep = merge_kept_runs(r.keep, s.meta["times"])
-                try:
-                    raw, first_logits, n_tokens = two_pass_read(reader, kept_sample(s, read_keep), geometry)
-                except ValueError as exc:                # original positions: frame blocks the index map refuses
-                    n_layout_skip += 1
-                    print(f"  [skip] {s.qid}: {exc}", flush=True)
-                    continue
-            pred, margin = answer_of(readout, spec, s, raw, first_logits)
-            ok = pred is not None
-            correct = spec.match(pred, s)
-            n_parse_fail += not ok
-            used.append(s)
-            preds.append(pred)
-            records.append({"qid": s.qid, "qtype": s.qtype, "seq_len": s.n_frames, "atype": s.meta.get("atype", ""),
-                            "gold": s.answer, "raw": raw[:160].replace("\n", "\\n"), "pred": "" if pred is None else pred,
-                            "correct": int(correct), "parse_ok": int(ok), "letter_margin": margin,
-                            "n_evid": "" if keep is None else sum(r.keep),
-                            "kept": "" if keep is None else kept_indices(read_keep),
-                            "n_read": "" if keep is None else sum(read_keep),
-                            "gate_fp": "" if not (gate == "model" and s.evidence is not None) else sum(k and t not in s.evidence for t, k in enumerate(r.keep)),
-                            "gate_fn": "" if not (gate == "model" and s.evidence is not None) else sum((not k) and t in s.evidence for t, k in enumerate(r.keep)),
-                            "read_fp": "" if not (gate == "model" and s.evidence is not None) else sum(k and t not in s.evidence for t, k in enumerate(read_keep)),
-                            "read_fn": "" if not (gate == "model" and s.evidence is not None) else sum((not k) and t in s.evidence for t, k in enumerate(read_keep)),
-                            "tokens": n_tokens, "tokens_per_frame": r.tokens_block,
-                            "k": s.meta.get("k", ""), "unit_eff": s.meta.get("unit_eff", "")})
-            if (i + 1) % 25 == 0:
-                acc = sum(x["correct"] for x in records) / max(1, len(records))
-                print(f"  {i + 1}/{len(samples)} acc={acc:.3f} read {n_tokens} tok, {r.tokens_block}/frame ({time.time() - t0:.0f}s)", flush=True)
-            continue
-        fr = spec.frames(s)
-        n = len(fr)
-        msgs = build_messages(fr, spec.question_text(s), layout=layout, system_prompt=spec.system_prompt)
-        enc = bb.encode(bspec, processor, msgs, rt.device)
-        ids = enc["input_ids"]
-        if fence and int(ids.shape[1]) > args.max_seq_tokens:
-            n_too_long += 1
-            continue
-        keep = None
-        if gate == "oracle":
-            if s.evidence is None:
-                n_gate_skip += 1
-                continue
-            keep = [t in s.evidence for t in range(n)]
-        raw = ""
-        first_logits = None
-        with torch.inference_mode():
-            if not fence:
-                try:
-                    if readout is not None:
-                        first_logits = first_logits_dense(model, enc)
-                    else:
-                        gen = model.generate(**enc, max_new_tokens=max_new, do_sample=False, pad_token_id=eos_id)
-                        raw = tok.decode(gen[0, ids.shape[1]:], skip_special_tokens=True)
-                except torch.cuda.OutOfMemoryError:          # the longest unfenced prompts (evidence-only clips, ~55 K tokens)
-                    torch.cuda.empty_cache()
-                    n_too_long += 1
-                    print(f"  [skip] {s.qid}: CUDA OOM at {int(ids.shape[1])} tokens ({n} frames)", flush=True)
-                    continue
-            else:
-                try:
-                    blocks, fin = bb.blocks(bspec, ids[0].cpu(), sid, layout)
-                except ValueError:
-                    n_layout_skip += 1
-                    continue
-                if len(blocks) != n:
-                    n_layout_skip += 1
-                    continue
-                setup = lambda cur: bb.fenced_setup(bspec, base_model, cur, blocks, fin, keep)  # noqa: E731
-                if readout is not None:
-                    first_logits = first_logits_fenced(model, hooks, enc, setup, bspec.passthrough_keys)
-                else:
-                    raw = greedy_decode(model, hooks, enc, setup, tokenizer=tok, max_new=max_new, eos_id=eos_id,
-                                        stop_fn=stop_fn, passthrough_keys=bspec.passthrough_keys)
-        # ---- parse + score
-        pred, margin = answer_of(readout, spec, s, raw, first_logits)
-        ok = pred is not None
-        correct = spec.match(pred, s)
-        n_parse_fail += not ok
-        used.append(s)
-        preds.append(pred)
-        records.append({"qid": s.qid, "qtype": s.qtype, "seq_len": s.n_frames, "atype": s.meta.get("atype", ""),
-                        "gold": s.answer, "raw": raw[:160].replace("\n", "\\n"), "pred": "" if pred is None else pred,
-                        "correct": int(correct), "parse_ok": int(ok), "letter_margin": margin,
-                        "n_evid": "" if keep is None else sum(keep), "kept": "" if keep is None else kept_indices(keep),
-                        "tokens": int(ids.shape[1]), "tokens_per_frame": "",
-                        "k": s.meta.get("k", ""), "unit_eff": s.meta.get("unit_eff", "")})
-        if (i + 1) % 25 == 0:
-            acc = sum(r["correct"] for r in records) / max(1, len(records))
-            print(f"  {i + 1}/{len(samples)} acc={acc:.3f} ({time.time() - t0:.0f}s)", flush=True)
-    if hooks is not None:
-        hooks.remove()
+        pred, margin = answer_of(reader.readout, spec, sample, row.raw, row.first_logits)
+        outcome.counts["parse_fail"] += pred is None
+        outcome.used.append(sample)
+        outcome.preds.append(pred)
+        outcome.records.append(record_of(sample, row.raw, pred, margin, spec.match(pred, sample), row.columns))
+        if (index + 1) % PROGRESS_EVERY == 0:
+            accuracy = sum(record["correct"] for record in outcome.records) / max(1, len(outcome.records))
+            print(f"  {index + 1}/{len(samples)} acc={accuracy:.3f}{row.progress} ({time.time() - started:.0f}s)",
+                  flush=True)
+    return outcome
 
-    # ---- summaries (from the recorded flags: the dataset's own rule)
-    lines = []
-    toks = [r["tokens"] for r in records if r.get("tokens") != ""]
-    head = f"FAITHFUL dataset={spec.name} split={split_name} " \
-           f"regime={regime or 'full'} res={args.res or 'default'} " \
-           f"frames={spec.frame_set or 'native'} max_pixels={args.max_pixels or 'default'} path={'fast' if args.fast else 'dense'} " \
-           f"tokens_mean={sum(toks) / max(1, len(toks)):.0f} " \
-           f"backbone={bspec.name} layout={layout} fence={fence} gate={gate} read={read} readout={args.readout} " \
-           f"n={len(records)} " \
-           f"parse_fail={n_parse_fail} ({n_parse_fail / max(1, len(records)):.3f}) gold_mismatch={n_gold_mismatch} " \
-           f"gate_skip={n_gate_skip} layout_skip={n_layout_skip} too_long={n_too_long} no_evidence={n_no_evidence}"
-    lines.append(head)
-    summary = [("group", "n", "correct", "acc", "ci_lo", "ci_hi")]
-    if records:
-        flags = [bool(r["correct"]) for r in records]
-        lo, hi = bootstrap_ci(flags)
-        lines.append(f"OVERALL acc {sum(flags)}/{len(flags)} = {sum(flags) / len(flags):.3f}  [{lo:.3f}, {hi:.3f}]")
-        summary.append(("all", len(flags), sum(flags), f"{sum(flags) / len(flags):.4f}", f"{lo:.4f}", f"{hi:.4f}"))
-        for q in sorted({r["qtype"] for r in records}):
-            fl = [bool(r["correct"]) for r in records if r["qtype"] == q]
-            lo, hi = bootstrap_ci(fl)
-            lines.append(f"  {q}: {sum(fl)}/{len(fl)} = {sum(fl) / len(fl):.3f}")
-            summary.append((q, len(fl), sum(fl), f"{sum(fl) / len(fl):.4f}", f"{lo:.4f}", f"{hi:.4f}"))
-        gated = [r for r in records if r.get("gate_fp", "") != ""]
-        if gated:
-            exact = sum(r["gate_fp"] == 0 and r["gate_fn"] == 0 for r in gated)
-            lines.append(f"  gate: exact set {exact}/{len(gated)} = {exact / len(gated):.3f}, mean fp {sum(r['gate_fp'] for r in gated) / len(gated):.2f}, "
-                         f"mean fn {sum(r['gate_fn'] for r in gated) / len(gated):.2f}, kept {sum(r['n_evid'] for r in gated) / len(gated):.2f} blocks")
-        for at in sorted({r["atype"] for r in records if r["atype"] != ""}):
-            fl = [bool(r["correct"]) for r in records if r["atype"] == at]
-            lines.append(f"  atype {at}: {sum(fl)}/{len(fl)} = {sum(fl) / len(fl):.3f}")
-            summary.append((f"atype_{at}", len(fl), sum(fl), f"{sum(fl) / len(fl):.4f}", "", ""))
-        for k, (acc, nk) in spec.report_extras(used, preds).items():
-            lines.append(f"  {k}: n={nk} acc={acc:.3f}" if nk else f"  {k}: n=0")
-            summary.append((k, nk, "", f"{acc:.4f}" if nk else "", "", ""))
-    report = "\n".join(lines)
-    (run_dir / "report.txt").write_text(report + "\n")
-    with open(run_dir / "eval.csv", "w", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(records[0].keys()) if records else ["qid"])
-        w.writeheader()
-        w.writerows(records)
-    with open(run_dir / "summary.csv", "w", newline="") as f:
-        csv.writer(f).writerows(summary)
-    print(report)
+
+# ------------------------------------------------------------------ summaries
+
+def head_line(args: argparse.Namespace, plan: EvalPlan, outcome: EvalOutcome, without_evidence: int) -> str:
+    """report.txt's first line: the contract, then the counters."""
+    spec, records, counts = plan.data.spec, outcome.records, outcome.counts
+    tokens = [record["tokens"] for record in records if record.get("tokens") != ""]
+    parse_fail = counts["parse_fail"]
+    return (f"FAITHFUL dataset={spec.name} split={plan.data.split_name} "
+            f"regime={plan.regime or 'full'} res={args.res or 'default'} "
+            f"frames={spec.frame_set or 'native'} max_pixels={args.max_pixels or 'default'} "
+            f"path={'fast' if args.fast else 'dense'} "
+            f"tokens_mean={sum(tokens) / max(1, len(tokens)):.0f} "
+            f"backbone={plan.backbone.name} layout={plan.arm.layout} fence={plan.arm.fence} gate={plan.gate} "
+            f"read={plan.read} readout={args.readout} "
+            f"n={len(records)} "
+            f"parse_fail={parse_fail} ({parse_fail / max(1, len(records)):.3f}) "
+            f"gold_mismatch={counts['gold_mismatch']} "
+            f"gate_skip={counts['gate_skip']} layout_skip={counts['layout_skip']} too_long={counts['too_long']} "
+            f"no_evidence={without_evidence}")
+
+
+def accuracy_row(group: str, flags: Sequence[bool], interval: Optional[Tuple[float, float]]) -> SummaryRow:
+    """One summary.csv row for a group of correctness flags; `interval` = its bootstrap bounds, None = not computed."""
+    low, high = (f"{bound:.4f}" for bound in interval) if interval is not None else ("", "")
+    return (group, len(flags), sum(flags), f"{sum(flags) / len(flags):.4f}", low, high)
+
+
+def gate_line(records: Sequence[Dict[str, Any]]) -> Optional[str]:
+    """The fitted gate against the labels, over the rows that have both; None when there are none."""
+    gated = [record for record in records if record.get("gate_fp", "") != ""]
+    if not gated:
+        return None
+    exact = sum(record["gate_fp"] == 0 and record["gate_fn"] == 0 for record in gated)
+    mean_fp = sum(record["gate_fp"] for record in gated) / len(gated)
+    mean_fn = sum(record["gate_fn"] for record in gated) / len(gated)
+    mean_kept = sum(record["n_evid"] for record in gated) / len(gated)
+    return (f"  gate: exact set {exact}/{len(gated)} = {exact / len(gated):.3f}, mean fp {mean_fp:.2f}, "
+            f"mean fn {mean_fn:.2f}, kept {mean_kept:.2f} blocks")
+
+
+def summarise(args: argparse.Namespace, plan: EvalPlan, outcome: EvalOutcome,
+              without_evidence: int) -> Tuple[List[str], List[SummaryRow]]:
+    """(report.txt lines, summary.csv rows) from the recorded flags: overall, per qtype, the gate, per answer type,
+    then the dataset's own extra rows."""
+    records = outcome.records
+    lines = [head_line(args, plan, outcome, without_evidence)]
+    summary: List[SummaryRow] = [SUMMARY_HEADER]
+    if not records:
+        return lines, summary
+    flags = [bool(record["correct"]) for record in records]
+    low, high = bootstrap_ci(flags)
+    lines.append(f"OVERALL acc {sum(flags)}/{len(flags)} = {sum(flags) / len(flags):.3f}  [{low:.3f}, {high:.3f}]")
+    summary.append(accuracy_row("all", flags, (low, high)))
+    for qtype in sorted({record["qtype"] for record in records}):
+        of_qtype = [bool(record["correct"]) for record in records if record["qtype"] == qtype]
+        lines.append(f"  {qtype}: {sum(of_qtype)}/{len(of_qtype)} = {sum(of_qtype) / len(of_qtype):.3f}")
+        summary.append(accuracy_row(qtype, of_qtype, bootstrap_ci(of_qtype)))
+    gate = gate_line(records)
+    if gate is not None:
+        lines.append(gate)
+    for atype in sorted({record["atype"] for record in records if record["atype"] != ""}):
+        of_atype = [bool(record["correct"]) for record in records if record["atype"] == atype]
+        lines.append(f"  atype {atype}: {sum(of_atype)}/{len(of_atype)} = {sum(of_atype) / len(of_atype):.3f}")
+        summary.append(accuracy_row(f"atype_{atype}", of_atype, None))
+    for label, (accuracy, count) in plan.data.spec.report_extras(outcome.used, outcome.preds).items():
+        lines.append(f"  {label}: n={count} acc={accuracy:.3f}" if count else f"  {label}: n=0")
+        summary.append((label, count, "", f"{accuracy:.4f}" if count else "", "", ""))
+    return lines, summary
+
+
+def write_outputs(run_dir: Path, records: Sequence[Dict[str, Any]], lines: Sequence[str],
+                  summary: Sequence[SummaryRow]) -> None:
+    """report.txt, eval.csv (the first record's columns) and summary.csv."""
+    (run_dir / "report.txt").write_text("\n".join(lines) + "\n")
+    with open(run_dir / "eval.csv", "w", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(records[0].keys()) if records else ["qid"])
+        writer.writeheader()
+        writer.writerows(records)
+    with open(run_dir / "summary.csv", "w", newline="") as handle:
+        csv.writer(handle).writerows(summary)
+
+
+# ------------------------------------------------------------------ main
+
+def main() -> int:
+    args = build_parser().parse_args()
+    plan = plan_of(args)
+    spec = plan.data.spec
+    run_dir = new_run_dir(args.output, plan.run_tag)
+    config = config_of(args, plan)
+    rows = rows_of(args, plan)
+    if rows.qids_missing:
+        config["qids_missing"] = rows.qids_missing
+    config["rows_without_evidence"] = rows.without_evidence
+    write_config(run_dir, config)
+    print(f"[rows] {len(rows.samples)} from {spec.name}/{plan.data.split_name} backbone={plan.backbone.name} "
+          f"layout={plan.arm.layout} fence={plan.arm.fence} gate={plan.gate} regime={plan.regime or 'full'} "
+          f"read={plan.read} readout={args.readout} load={getattr(spec, 'last_load', {}) or 'n/a'}", flush=True)
+
+    runtime = load_model(plan.backbone, max_pixels=args.max_pixels)
+    res_kwargs = bb.set_resolution(plan.backbone, runtime.processor, args.res)
+    if res_kwargs:
+        config["res_kwargs"] = res_kwargs
+        write_config(run_dir, config)
+        print(f"[model] resolution mode {args.res}: {res_kwargs}", flush=True)
+    # the mask hooks: the dense fenced path, and every two-pass read whose geometry is not the plain packed one
+    needs_hooks = (plan.arm.fence and not args.fast) or (args.two_pass and not plan.geometry.is_plain)
+    reader = make_reader(runtime, spec, readout=args.readout, max_new=args.max_new_tokens, hooks=needs_hooks)
+    outcome = run_rows(args, plan, reader, rows.samples)
+    if reader.hooks is not None:
+        reader.hooks.remove()
+
+    lines, summary = summarise(args, plan, outcome, rows.without_evidence)
+    write_outputs(run_dir, outcome.records, lines, summary)
+    print("\n".join(lines))
     print("wrote", run_dir)
     return 0
 

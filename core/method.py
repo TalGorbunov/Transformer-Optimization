@@ -1,32 +1,39 @@
-"""THE method's building blocks: the readouts, the kept-frame bookkeeping, the two-pass read and its geometry, and
-the fitted gate. Moved verbatim from experiments/evaluate.py (2026-12, restructure step R4) so that the scripts and
-the tests import the method from the package instead of from a script; frozen original:
-legacy/v3/experiments/evaluate.py.
+"""THE method: fence, gate, read. The building blocks were moved verbatim from experiments/evaluate.py (2026-12,
+restructure step R4); the entry points at the bottom are what that script's row loop did inline (step R7). Frozen
+original: legacy/v3/experiments/evaluate.py.
 
+  entry points  make_reader, scan, read, one_pass, two_pass -> PassResult; SkipRow, oracle_keep
   readouts      LetterReadout, letter_readout, option_letters, answer_of
   kept frames   kept_sample, merge_kept_runs, kept_indices, load_kept_sets, original_index
-  the read      Reader, ReadGeometry, ReadResult, two_pass_read (read_unfenced / read_with_geometry behind it),
+  the read      Reader, ReadGeometry, ReadResult, read (read_unfenced / read_with_geometry behind it),
                 first_logits_dense, first_logits_fenced
   the gate      LinearGate, load_gate (the gate_fit --save-gate npz contract)
 
-Pinned by tests/test_readout.py, tests/test_gate_model.py and the run-dir goldens of tests/test_evaluate_golden.py.
+    reader = make_reader(runtime, spec, hooks=True)
+    answer = two_pass(reader, sample)                    # oracle gate; keep=<LinearGate> for a fitted one
+    answer = one_pass(reader, sample, ARMS["plain"])     # the benchmark's own read
+
+Pinned by tests/test_readout.py, tests/test_gate_model.py, tests/test_method.py and the run-dir goldens of
+tests/test_evaluate_golden.py.
 """
 from __future__ import annotations
 
 import csv
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 import torch
 from torch.nn.attention import sdpa_kernel
 
 from .backbones import base as bb
-from .data.base import Sample
+from .backbones.runtime import ModelRuntime, get_layers
+from .data.base import DatasetSpec, Sample
 from .data.videoqa import NEEDLE_DUR
+from .fastpath import FastResult, fenced_forward
 from .fence import FENCED_SDPA, FenceHooks, Span, build_block_mask, greedy_decode, reset_positions
-from .prompt import build_messages
+from .prompt import Arm, build_messages
 
 
 OPTION_LETTERS = "ABCDE"                     # core.data.mcq.OPTIONS: at most five lettered choices on every MCQ dataset
@@ -343,7 +350,7 @@ def read_with_geometry(reader: Reader, sample: Sample, geometry: ReadGeometry) -
     return raw, None, n_tokens
 
 
-def two_pass_read(reader: Reader, sample: Sample, geometry: ReadGeometry) -> ReadResult:
+def read(reader: Reader, sample: Sample, geometry: ReadGeometry = ReadGeometry()) -> ReadResult:
     """The read of the gate's kept frames: the plain packed read (the official k-frame prompt, model.generate) or the
     chosen geometry. An empty gate leaves a text-only prompt with nothing to lay out, so it is read plain either way."""
     if geometry.is_plain or not sample.frame_paths:
@@ -373,3 +380,179 @@ def load_gate(path: Path) -> Tuple[LinearGate, List[int]]:
     mod = int(g["layer"]) - 1
     mu, sd, w, b = (torch.as_tensor(np.asarray(g[k]), dtype=torch.float32) for k in ("mu", "sd", "w", "b"))
     return LinearGate(mod, mu, sd, w, b), [mod]
+
+
+# ------------------------------------------------------------------ entry points (restructure step R7)
+
+Keep = Union[None, Sequence[bool], Callable[[Dict[int, torch.Tensor], int], Sequence[bool]]]   # fenced_forward's keep
+
+
+class SkipRow(Exception):
+    """This sample cannot be read on the chosen path. `reason` is the counter a report files it under: gate_skip
+    (the oracle gate needs evidence labels the sample does not have), layout_skip (the prompt does not split into
+    one block per frame, or the read's geometry refuses it), too_long (over the token bound, or out of memory).
+    `detail` is worth printing when it is not empty."""
+
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(detail)
+        self.reason = reason
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class PassResult:
+    """What one_pass / two_pass return for one sample."""
+    raw: str                                    # the generated text ("" when only the first logits were taken)
+    first_logits: Optional[torch.Tensor]        # the first answer token's logits (None when only text was generated)
+    tokens: int                                 # prompt tokens of the forward that produced the answer
+    gate_keep: Optional[List[bool]] = None      # the gate's decision per frame; None = the arm has no gate
+    read_keep: Optional[List[bool]] = None      # the frames the answer was read from (two-pass: after merge_runs)
+    tokens_per_frame: Optional[int] = None      # batched path: the tokens of one frame block
+
+
+def make_reader(runtime: ModelRuntime, spec: DatasetSpec, *, readout: str = "generate", max_new: int = 24,
+                hooks: bool = False) -> Reader:
+    """The Reader of a loaded backbone on one dataset. readout="letters" = forced choice among the option letters.
+    hooks=True installs the mask hooks the dense fenced path and every non-plain read geometry need; remove them
+    with reader.hooks.remove() when done."""
+    if runtime.spec is None:
+        raise ValueError("make_reader needs the runtime's BackboneSpec (load it with core.backbones.base.load_runtime)")
+    model, tokenizer = runtime.model, runtime.tokenizer
+    return Reader(model=model, base_model=model, tokenizer=tokenizer, processor=runtime.processor, bspec=runtime.spec,
+                  spec=spec, sid=bb.special_ids(runtime.spec, tokenizer),
+                  hooks=FenceHooks(get_layers(model)).install() if hooks else None,
+                  readout=letter_readout(tokenizer) if readout == "letters" else None, max_new=max_new,
+                  eos_id=int(tokenizer.eos_token_id), stop_fn=spec.stop_decoding, device=runtime.device)
+
+
+def oracle_keep(sample: Sample) -> List[bool]:
+    """The oracle gate: keep exactly the sample's evidence frames (never a reported model-gate row)."""
+    if sample.evidence is None:
+        raise SkipRow("gate_skip")
+    return [t in sample.evidence for t in range(sample.n_frames)]
+
+
+def scan(reader: Reader, sample: Sample, keep: Keep, *, layout: str = "question-first",
+         capture_layers: Sequence[int] = (), chunk_tokens: int = 16000) -> FastResult:
+    """The fenced scan alone (batched path, nothing decoded): every frame in its own block behind the shared
+    prefix. Returns the gate's decision per frame (.keep; `keep` is a list or a gate callable that reads the slot
+    states of `capture_layers`), the slot states and the tokens of one block."""
+    return fenced_forward(reader.bspec, reader.model, reader.base_model, reader.processor, list(sample.frame_paths),
+                          reader.spec.question_text(sample), layout=layout, system_prompt=reader.spec.system_prompt,
+                          keep=keep, capture_layers=capture_layers, decode=False, chunk_tokens=chunk_tokens)
+
+
+def unfenced_answer(reader: Reader, enc: Dict[str, Any], n_frames: int) -> Tuple[str, Optional[torch.Tensor]]:
+    """(text, first logits) of the plain dense read: model.generate, or one forward under the letter readout."""
+    n_tokens = int(enc["input_ids"].shape[1])
+    try:
+        if reader.readout is not None:
+            return "", first_logits_dense(reader.model, enc)
+        generated = reader.model.generate(**enc, max_new_tokens=reader.max_new, do_sample=False,
+                                          pad_token_id=reader.eos_id)
+        return reader.tokenizer.decode(generated[0, n_tokens:], skip_special_tokens=True), None
+    except torch.cuda.OutOfMemoryError:              # the longest unfenced prompts (evidence-only clips, ~55 K tokens)
+        torch.cuda.empty_cache()
+        raise SkipRow("too_long", f"CUDA OOM at {n_tokens} tokens ({n_frames} frames)") from None
+
+
+def fenced_answer(reader: Reader, enc: Dict[str, Any], layout: str, n_frames: int,
+                  keep: Optional[Sequence[bool]]) -> Tuple[str, Optional[torch.Tensor]]:
+    """(text, first logits) of the dense fenced read: the whole prompt in one forward per decoded token, the block
+    mask injected by reader.hooks, `keep` hiding blocks from the tail."""
+    if reader.hooks is None:
+        raise ValueError("the dense fenced read needs the mask hooks: make_reader(..., hooks=True)")
+    bspec = reader.bspec
+    try:
+        blocks, fin = bb.blocks(bspec, enc["input_ids"][0].cpu(), reader.sid, layout)
+    except ValueError:
+        raise SkipRow("layout_skip") from None
+    if len(blocks) != n_frames:
+        raise SkipRow("layout_skip")
+
+    def setup(cur: Dict[str, Any]) -> Tuple[torch.Tensor, torch.Tensor]:
+        return bb.fenced_setup(bspec, reader.base_model, cur, blocks, fin, keep)
+
+    if reader.readout is not None:
+        return "", first_logits_fenced(reader.model, reader.hooks, enc, setup, bspec.passthrough_keys)
+    text = greedy_decode(reader.model, reader.hooks, enc, setup, tokenizer=reader.tokenizer, max_new=reader.max_new,
+                         eos_id=reader.eos_id, stop_fn=reader.stop_fn, passthrough_keys=bspec.passthrough_keys)
+    return text, None
+
+
+def dense_read(reader: Reader, sample: Sample, arm: Arm, max_seq_tokens: int) -> PassResult:
+    """One pass over the whole prompt in one sequence: unfenced, or fenced with the arm's oracle."""
+    spec = reader.spec
+    frames = spec.frames(sample)
+    messages = build_messages(frames, spec.question_text(sample), layout=arm.layout, system_prompt=spec.system_prompt)
+    enc = bb.encode(reader.bspec, reader.processor, messages, reader.device)
+    n_tokens = int(enc["input_ids"].shape[1])
+    if arm.fence and n_tokens > max_seq_tokens:
+        raise SkipRow("too_long")
+    keep = oracle_keep(sample) if arm.gate == "oracle" else None
+    with torch.inference_mode():
+        if arm.fence:
+            raw, first_logits = fenced_answer(reader, enc, arm.layout, len(frames), keep)
+        else:
+            raw, first_logits = unfenced_answer(reader, enc, len(frames))
+    return PassResult(raw, first_logits, n_tokens, gate_keep=keep, read_keep=keep)
+
+
+def batched_read(reader: Reader, sample: Sample, arm: Arm, keep: Keep, capture_layers: Sequence[int],
+                 chunk_tokens: int, max_seq_tokens: int) -> PassResult:
+    """One pass on the batched fenced path: the blocks are encoded per frame, the read sees prefix + kept blocks."""
+    if keep is None and arm.gate == "oracle":
+        keep = oracle_keep(sample)
+    try:
+        found = fenced_forward(reader.bspec, reader.model, reader.base_model, reader.processor,
+                               list(sample.frame_paths), reader.spec.question_text(sample), layout=arm.layout,
+                               system_prompt=reader.spec.system_prompt, keep=keep, capture_layers=capture_layers,
+                               decode=True, max_new=reader.max_new, stop_fn=reader.stop_fn, chunk_tokens=chunk_tokens,
+                               max_read_tokens=max_seq_tokens)
+    except ValueError as exc:
+        if "read too long" in str(exc):
+            raise SkipRow("too_long") from None
+        raise SkipRow("layout_skip", str(exc)) from None
+    gate_keep = None if keep is None else found.keep
+    return PassResult(found.text, found.first_logits, found.tokens_read, gate_keep=gate_keep, read_keep=gate_keep,
+                      tokens_per_frame=found.tokens_block)
+
+
+def one_pass(reader: Reader, sample: Sample, arm: Arm, keep: Keep = None, *, fast: bool = False,
+             capture_layers: Sequence[int] = (), chunk_tokens: int = 16000,
+             max_seq_tokens: int = 24000) -> PassResult:
+    """The answer from ONE pass under `arm` (core.prompt.ARMS: layout, fence, gate). arm.gate == "oracle" hides the
+    blocks the sample's evidence labels do not name; `keep` (batched path only) replaces the oracle with a list or
+    with a fitted gate that reads the slot states of `capture_layers`. fast=True is the batched fenced path
+    (core.fastpath), otherwise one dense sequence. Raises SkipRow for a row the path cannot read."""
+    if arm.gate == "oracle" and not arm.fence:
+        raise ValueError("the oracle gate hides blocks: the arm must be fenced")
+    if fast:
+        if not arm.fence:
+            raise ValueError("fast=True is the batched FENCED path; it needs a fenced arm")
+        return batched_read(reader, sample, arm, keep, capture_layers, chunk_tokens, max_seq_tokens)
+    if keep is not None:
+        raise ValueError("a keep list / gate callable runs on the batched path only (fast=True)")
+    return dense_read(reader, sample, arm, max_seq_tokens)
+
+
+def two_pass(reader: Reader, sample: Sample, keep: Keep = None, geometry: ReadGeometry = ReadGeometry(), *,
+             merge_runs: bool = False, layout: str = "question-first", capture_layers: Sequence[int] = (),
+             chunk_tokens: int = 16000) -> PassResult:
+    """THE METHOD: the fenced scan decides which frames to keep and stops; the kept frames, in time order, are then
+    read unfenced in the official layout (`geometry` = the read's ablations). keep=None is the oracle (the sample's
+    evidence labels); a fitted gate reads the slot states of `capture_layers`. merge_runs reads one kept frame per
+    NEEDLE_DUR window of video time. Raises SkipRow for a row the scan or the read cannot lay out."""
+    if keep is None:
+        keep = oracle_keep(sample)
+    try:
+        found = scan(reader, sample, keep, layout=layout, capture_layers=capture_layers, chunk_tokens=chunk_tokens)
+    except ValueError as exc:
+        raise SkipRow("layout_skip", str(exc)) from None
+    read_keep = merge_kept_runs(found.keep, sample.meta["times"]) if merge_runs else found.keep
+    try:
+        raw, first_logits, n_tokens = read(reader, kept_sample(sample, read_keep), geometry)
+    except ValueError as exc:                        # original positions: frame blocks the index map refuses
+        raise SkipRow("layout_skip", str(exc)) from None
+    return PassResult(raw, first_logits, n_tokens, gate_keep=found.keep, read_keep=read_keep,
+                      tokens_per_frame=found.tokens_block)
