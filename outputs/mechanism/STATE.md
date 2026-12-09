@@ -18,9 +18,9 @@ and report) or `inconclusive` (with the reason).
 |---|---|---|---|---|
 | S0 | readers, 32B, selectors, constrained readout: green; M instruments: next | 345419, 345420, 345489, 345897 | `outputs/_scratch/mechanism_s0/` | green so far |
 | M1 | done | 346246, 346247, 346254 | `outputs/mechanism/m1/` | in band: every type with fillers follows the k/N share form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
-| M2 | MMReD done; VNBench ran with dynamic tiling (my error): rerun at `--res lo` to submit | 346248 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94); VNBench: not a valid reading yet |
+| M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim, reported to Tal 2026-12-09 22:30** |
 | M3 | N = 8..64 done; N = 128 pending on the H200 | 346249, 346250; 346253 | `outputs/mechanism/m3/` | **changes the claim**: counting alpha 0.78-1.08 against the needle's 0.46, gated not flat on counting (decay in the count); reported to Tal 2026-12-09 |
-| M4 | Qwen N = 8, 16, 32, 128 done; N = 64 to rerun; InternVL cancelled (tiling), to rerun at `--res lo` | 346251; 346252 cancelled | `outputs/mechanism/m4/` | Qwen: in band so far (plain alpha > 0 on 9 of 9 tasks, gated flat) |
+| M4 | Qwen done (N = 8..128); InternVL rerun at `--res lo` running | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | Qwen: in band (plain alpha > 0 on 9 of 9 tasks, 0.02-0.31; gated within 0.07 of 0 on 9 of 9); InternVL pending |
 | B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
@@ -646,3 +646,36 @@ and report) or `inconclusive` (with the reason).
   | 347347 `m2_internvl_reslo` | `sbatch/mechanism/cells/m2_internvl_reslo.txt` (7 commands) | `experiments/probe_attention.py --res lo` | 12h_4g, 04:00 | `logs/m2_internvl_reslo-347347.out` | `outputs/mechanism/m2/photo_reslo/vnbench/planted_N<N>/<arm>/` |
   | 347348 `m4_internvl_reslo` | `sbatch/mechanism/cells/m4_internvl_reslo.txt` (5 commands) | `experiments/probe_hahn.py --res lo` | 12h_4g, 10:00 | `logs/m4_internvl_reslo-347348.out` | `outputs/mechanism/m4/hahn/internvl3.5-8b_reslo/planted_N<N>/` |
   | 347349 `m4_qwen` | `sbatch/mechanism/cells/m4_qwen.txt` (N = 64 only; four done markers) | `experiments/probe_hahn.py` | 24h_1g, 02:30 | `logs/m4_qwen-347349.out` | `outputs/mechanism/m4/hahn/qwen2.5-vl-7b/planted_N64/` |
+
+### 2026-12-09 22:30 landed: M4 Qwen complete (in band); M2 VNBench at one tile (**preference far from the 7B's: stop and report**)
+- **347349 `m4_qwen`: CHAIN PASSED 5/5 (1:39:41, n309); four commands skipped by their done markers, N = 64 ran
+  (5,479 s).** Run dir `outputs/mechanism/m4/hahn/qwen2.5-vl-7b/planted_N64/20261209_203208_347349`; 180 pairs,
+  two control rows skipped as null edits (`video9812_cnt_insert1`, `v_nciIPwJTok8_cnt_edit1`). The verify script
+  printed MISSING for `--n-frames 64` because it reads the first command line of the log (N = 8, skipped); the
+  executed command line of step 4 holds `--n-frames 64` (read in the log).
+  - **M4 Qwen, N = 8..128: in band.** Table `outputs/mechanism/m4/ALPHA_qwen.md` (fit `alpha_qwen_N8-128.*`;
+    the partial `planted_N64/20261209_132938_346251` left out). L20, final position: plain alpha
+    ret 0.02 / 0.05 / 0.14, ord 0.23 / 0.19 / 0.14, cnt 0.22 / 0.22 / 0.31 (every interval above 0; the weakest
+    is ret_edit1 [0.00, 0.03]); gated between -0.01 and +0.07 on 9 of 9 (largest: cnt_insert1 +0.07 [-0.12, +0.18]).
+- **347347 `m2_internvl_reslo`: CHAIN PASSED 7/7 (1:48:32, n309).** Seven run dirs under
+  `outputs/mechanism/m2/photo_reslo/vnbench/planted_N<N>/<arm>/2*_347347`; `[model] resolution mode lo` on all
+  seven, 180 rows each, no skips; 259 tokens per frame (median prompt 33,220 tokens at N = 128).
+  - **M2 VNBench x InternVL at one tile: lands in "preference far from the 7B's".** Tables
+    `outputs/mechanism/m2/SHARE_LAW_vnbench_reslo.md` and `outputs/mechanism/m2/PREFERENCE_vnbench.md`.
+    - First half of the band holds: the needle share of the frame mass falls with N and follows the law
+      (module 21: 0.366 / 0.207 / 0.106 / 0.060 / 0.024 measured against 0.366 / 0.197 / 0.100 / 0.050 / 0.024);
+      gated: filler mass 0.0 on every (row, layer, head), needle share the same at N = 16 and N = 64.
+    - Second half fails: fitted e^s 1.21 / 1.09 / 1.07 / 1.06 / 0.98 at modules 15 / 21 / 26 / 31 / 35; the 7B on
+      the same rows has 1.02 / 1.50 / 1.94 / 2.85 / 3.18 at layers 12 / 16 / 20 / 24 / 27. The tiled run had shown
+      the same (0.96-1.06), so tiling was not the cause.
+    - Per N (pooled mass per needle frame over per filler frame): InternVL module 15 rises 1.09 -> 2.73 from
+      N = 8 to 128, the same as the 7B's layer 12 (1.07 -> 2.61); modules 21-31 stay at 1.0-1.6 where the 7B's
+      layers 16-27 rise to 4.4-12.0. Retrieval tasks keep some preference at module 21 (1.4 -> 2.1); counting and
+      ordering are at or below 1 at modules 26 / 31 for N = 128 (0.62-0.84).
+    - The photograph is a valid reading: first-token accuracy 0.817 / 0.800 / 0.761 / 0.722 / 0.667 at
+      N = 8..128, in line with the stored letters readout.
+    - Limits: five of 36 modules were photographed (the 7B's five layers scaled by 36 / 28); a peak between
+      them is not excluded. On MMReD the same model has e^s 2.4-2.5 at modules 21 / 26.
+  - By the brief's rule the campaign **stops here for Tal's word**; no new submission. Jobs already in the queue
+    keep running: 347348 `m4_internvl_reslo` (step 4 of 5 at 22:10), 344086-88 (B1), 346253 `m3_N128` and
+    346281 `r12_tests` (both pending).
