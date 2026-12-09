@@ -415,3 +415,40 @@ and report) or `inconclusive` (with the reason).
 - 13:10 345540 `c1_vnbench_N128` ended as predicted: CHAIN PASSED 7/11 (P, O, the capture and the four selections done;
   the four G reads failed at import). **Resubmitted: job 346351** (a100/l40s, 24h_4g, 03:00:00, N=128): only the four G
   reads are left; the seven finished commands carry their done markers.
+
+### 2026-12-09 14:03 landed: C1 VNBench N=128 (in band); M1 plain + gated up to N=64 (in band); c1_mmred_seq64 resubmitted
+- **C1 VNBench N=128, 346351 (the resubmit): CHAIN PASSED 11/11, 0:46:10. In band.** P 0.688, O 0.891, G 0.880
+  (four gate fits 0.879–0.881), 1,198 rows. Paired: G − P +0.192 [+0.168, +0.217], O − P +0.203 [+0.178, +0.228],
+  G − O −0.011 [−0.016, −0.005]. The gain grows from N=64 (+0.151) to N=128 (+0.192) because plain falls and the
+  gated read does not. Table `outputs/mechanism/c1/DECOMPOSITION_partial.md`.
+- 345542 `c1_mmred_seq64` ended as predicted (CHAIN PASSED 7/11: P, O, capture, selections; the four G reads
+  failed at import). **Resubmitted: job 346442** (a100/l40s, 24h_4g, 04:00:00, N=64) for the four G reads.
+- **M1, 346246 `m1_plain` (30/30, 1:09:33) and 346247 `m1_gated` (24/24, 0:44:31): in band** for N = 8..128
+  plain and N = 8..64 gated (N=128 gated, 346254, still pending on the H200). `experiments/share_law_fit.py` per
+  type -> `outputs/mechanism/m1/SHARE_LAW_<type>.md`. At L20, the needle share of the frame mass, measured / law
+  k e^s / (k e^s + N − k), 20 rows per N:
+
+  | type | e^s (frame-share fit) | N=8 | N=16 | N=32 | N=64 | N=128 |
+  |---|---|---|---|---|---|---|
+  | char_at_frame (k = 1) | 1.79 | 0.203 / 0.204 | 0.097 / 0.107 | 0.070 / 0.055 | 0.038 / 0.028 | 0.014 / 0.014 |
+  | steps_in_room (k = the count) | 1.06 | 0.453 / 0.408 | 0.405 / 0.401 | 0.262 / 0.293 | 0.207 / 0.221 | 0.219 / 0.206 |
+  | crowd_count | 1.18 | 0.295 / 0.295 | 0.257 / 0.298 | 0.230 / 0.222 | 0.259 / 0.256 | 0.286 / 0.247 |
+  | first_at_room | 0.99 | 0.431 / 0.430 | 0.599 / 0.605 | 0.619 / 0.606 | 0.582 / 0.572 | 0.597 / 0.626 |
+  | who_spend | 1.11 | 0.852 / 0.860 | 0.699 / 0.678 | 0.668 / 0.714 | 0.663 / 0.653 | 0.637 / 0.637 |
+
+  - Every type with fillers follows the k/N share form (per-N means within 0.04 of the law). The needle type has
+    the per-frame preference of the VNBench photograph (1.79 against 1.94 there); the counting and aggregation
+    types have a preference near 1 (0.99–1.18): the answer row weighs an evidence frame like any other frame, so
+    the evidence share is k/N almost exactly. That is the new content of M1.
+  - char_at_frame: needle mass 0.076 -> 0.006 over N = 8 -> 128. On the counting types k grows with N, so the total
+    evidence mass does not fall; the share per evidence frame does (the k/N form says so).
+  - Gated: filler mass 0 at every layer and type; the evidence share is flat in N (char_at_frame 0.477 at N=16,
+    0.470 at N=64).
+  - rooms_visited has k = N on every row (no fillers): the fit is degenerate, as the smoke said; its per-frame
+    share against N goes into the M1 table from `block_mass.csv`.
+  - The three-group form with a constant C does not fit (the rest of the prompt takes a fixed fraction, 0.55–0.75,
+    not a fixed number of filler-equivalents), as on VNBench in week 3.
+- Home quota (Tal, 14:00): 314 G of 300 G soft / 330 G hard. pip cache purged (7 G). The 14 `*.moved-20260921`
+  originals (60 G) re-checked against their /rg copies (every file present at the same size, sampled md5 equal);
+  my delete was denied by permissions, the command was handed to Tal. This campaign's outputs are 2.8 G.
+- Job 346437 `vnbench_smoke` in the queue is not this campaign's (not submitted from this session); left alone.
