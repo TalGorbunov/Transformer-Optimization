@@ -331,3 +331,11 @@ and report) or `inconclusive` (with the reason).
   against G 0.560: 3 to 5 points under G at seq 8. Longer N running; the cell's rule is "within ~2 points of G".
 - **B1 preview complete** (345502-04): seq 8 / 32 / 64 / 128 = seed 0 0.725 / 0.458 / 0.392 / 0.246; seed 1
   0.696 / 0.308 / 0.171 / 0.175; seed 2 0.725 / 0.446 / 0.333 / 0.237 (240 rows each; epoch-1 adapters).
+
+### 2026-12-09 11:58 S0 for the M instruments — submitted
+- **Job 346153** `s0_m` (a100-public, 2h_2g, 01:45:00; `cells/s0_m.txt`; dry-run read) ->
+  `outputs/_scratch/mechanism_s0/m/{m1_plain,m1_gated,m3_generic,m4_qwen,m4_internvl,m2_vnbench_plain,m2_vnbench_gated,m2_mmred_plain}/`.
+  Eight tiny runs at N = 8: the photograph on the six MMReD types (plain, gated), generic flips on three types
+  without a legacy protocol, video ablation pairs on Qwen-7B and InternVL3.5, the photograph on InternVL3.5.
+  Green = every run writes rows; gated photographs show filler mass 0; the flip probes measure pairs on every
+  type / task asked. InternVL depth mapping: modules 15 21 26 31 35, hidden states 21 26 36.

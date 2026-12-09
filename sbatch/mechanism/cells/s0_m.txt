@@ -1,0 +1,31 @@
+# MECHANISM S0 for the M cells (the instruments that R10 + R11 opened), one tiny run each, on the committed code:
+#   M1  probe_attention on MMReD, the six question types, plain and gated (Qwen-7B)
+#   M3  probe_hahn generic single-move flips on MMReD types that had no flip protocol (Qwen-7B)
+#   M4  probe_hahn frame-ablation pairs on planted VNBench (Qwen-7B, then InternVL3.5)
+#   M2  probe_attention on InternVL3.5 (VNBench plain and gated, MMReD plain): rows through core.attention
+# Green = every run writes its csv files and report.txt with rows in them; in the gated photographs the filler
+# (nonevid) mass is 0; the flip probes measure pairs (not only skips) on every type and task asked.
+# InternVL3.5 has 36 decoder layers: the photograph's modules 12 16 20 24 27 of 28 become 15 21 26 31 35, and the
+# flip probe's hidden states 16 20 28 become 21 26 36 (the same depth fractions).
+# Submit: sbatch/mechanism/chain.sbatch with OUT_BASE=outputs/_scratch/mechanism_s0.
+S=$OUT_BASE/m
+TYPES=char_at_frame first_at_room steps_in_room crowd_count rooms_visited who_spend
+MMQ=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --config seq_len_8
+VNQ=--dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test --protocol planted \
+    --n-frames 8 --max-pixels 151200
+MMI=--dataset mmred --backbone internvl3.5-8b --data-root $MMRED_ROOT --split test --config seq_len_8
+VNI=--dataset vnbench --backbone internvl3.5-8b --data-root $VNBENCH_ROOT --split test --protocol planted \
+    --n-frames 8
+DEEP=--layers 15 21 26 31 35
+
+experiments/probe_attention.py $MMQ --arm plain --limit 2 --qtypes $TYPES --output $S/m1_plain
+experiments/probe_attention.py $MMQ --arm gated --limit 2 --qtypes $TYPES --output $S/m1_gated
+experiments/probe_hahn.py $MMQ --qtypes first_at_room crowd_count rooms_visited --limit 3 --controls 2 \
+    --arms plain qfirst gated --output $S/m3_generic
+experiments/probe_hahn.py $VNQ --limit 1 --controls 1 --arms plain gated --output $S/m4_qwen
+experiments/probe_hahn.py $VNI --limit 1 --controls 1 --arms plain gated --hs-layers 21 26 36 \
+    --output $S/m4_internvl
+experiments/probe_attention.py $VNI --arm plain --limit 1 $DEEP --output $S/m2_vnbench_plain
+experiments/probe_attention.py $VNI --arm gated --limit 1 $DEEP --output $S/m2_vnbench_gated
+experiments/probe_attention.py $MMI --arm plain --limit 2 --qtypes char_at_frame steps_in_room $DEEP \
+    --output $S/m2_mmred_plain
