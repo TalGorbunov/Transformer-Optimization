@@ -22,7 +22,9 @@ dataset (MMReD: core.mmred.evidence_frames; video: the protocol's labels), never
 rows without labels are skipped. --k-list fills --limit rows per stratum: the gold on MMReD's numeric
 qtypes, the needle count k on video rows (the dataset's `stratum`). The answer row, the answer vocabulary
 and the default qtypes are the dataset's too (core.data.DatasetSpec.answer_prefix / answer_labels /
-probe_qtypes), so the script names no dataset.
+probe_qtypes), so the script names no dataset. --res lo|hi is the backbone's named resolution mode, as in
+evaluate.py; InternVL needs --res lo for one tile (256 tokens) per frame: left unset, its processor tiles every
+frame (3 to 13 tiles on VNBench; job 346248 lost most rows of N >= 32 to --max-seq-tokens that way).
 
 Anchor: VNBench planted, plain, L20 needle mass 0.030 -> 0.005 (N = 8 -> 128), filler 0.032 -> 0.091, prompt + sink
 0.90-0.94 (job 177467, s5_photo/SHARE_LAW.md e^s = 1.94); gated fence filler mass 0 (177538).
@@ -71,7 +73,7 @@ HeadKey = Tuple[int, int]                   # (decoder module, head)
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_data_args(ap.add_argument_group("data"), frame_set=False)
-    add_model_args(ap.add_argument_group("backbone"))
+    add_model_args(ap.add_argument_group("backbone"), resolution=True)
     rows = ap.add_argument_group("rows (--qtypes default: steps_in_room on MMReD, every task on video)")
     add_row_args(rows, limit=30, limit_help="rows per stratum (or per qtype when no --k-list)")
     rows.add_argument("--k-list", nargs="*", type=int, default=None,
@@ -139,7 +141,7 @@ def main() -> int:
     layout = "paper" if args.arm == "plain" else "question-first"
     fenced = args.arm in ("fenced", "gated")
 
-    rt = load_model(bspec, max_pixels=args.max_pixels)
+    rt = load_model(bspec, max_pixels=args.max_pixels, res=args.res)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
     layers = get_layers(model)
     sid = bb.special_ids(bspec, tok)

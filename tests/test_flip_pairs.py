@@ -10,6 +10,8 @@ answer_labels / stratum / probe_qtypes / flip_pair on MMReD and on a VNBench-sha
   * probe_item is the dataset's own prompt + answer row: MMReD = the paper's system turn, the teacher-forced
     '{ "answer": "' prefix and the qtype's vocabulary; video = no system turn, no prefix, the option letters, whose
     first tokens are the ids the letter readout uses.
+  * probe_hahn: a member whose edited frame equals the base frame is a NullEdit; run_sample skips such a row on an
+    ablation pair (a still passage of the video) and lets it stop the run on a rendered pair.
   * rows_per_stratum reproduces the photograph's two legacy loops (MMReD: recomputed gold, strata on numeric qtypes
     only; video: needle-count strata) and counts what it leaves out.
 
@@ -40,6 +42,7 @@ from core.mmred import NUMERIC_QTYPES  # noqa: E402
 from core.prompt import ANSWER_PREFIX, SYSTEM_PROMPT, answer_target  # noqa: E402
 from experiments._common import rows_per_stratum  # noqa: E402
 from experiments._diag_common import encode_item, probe_item  # noqa: E402
+from experiments.probe_hahn import NullEdit, Tally, assert_pair_identity, run_sample  # noqa: E402
 
 MMRED_SPLIT = "seq_len_8_test"
 PLANTED_SPLIT = "planted_N8_test"
@@ -144,6 +147,42 @@ def test_video_flip_pair_is_an_ablation() -> None:
             assert False, "a uniform row has no planted fillers to swap"
         except ValueError as exc:
             assert "planted" in str(exc)
+
+
+class OnePairSpec:
+    """A dataset stand-in whose flip_pair returns the pair it was given."""
+
+    def __init__(self, pair: FlipPair) -> None:
+        self.pair = pair
+
+    def flip_pair(self, _sample: Sample, _root: Path, _rng: random.Random, _work_dir: Path, *,
+                  with_control: bool = True) -> FlipPair:
+        return self.pair
+
+
+def test_null_edit_is_skipped_on_ablation_pairs_only() -> None:
+    assert_pair_identity([b"a", b"b"], [b"a", b"c"], 1, "row")
+    for other, edited, error in (([b"a", b"b"], 1, NullEdit), ([b"x", b"c"], 1, AssertionError)):
+        try:
+            assert_pair_identity([b"a", b"b"], other, edited, "row")
+            raise RuntimeError("must raise")
+        except AssertionError as exc:
+            assert type(exc) is error, (other, type(exc))
+    spec = get_dataset("vnbench")
+    with tempfile.TemporaryDirectory() as tmp:
+        root = _golden.write_video_root(Path(tmp) / "vnbench")
+        sample = spec.load(root, PLANTED_SPLIT)[0]
+        real = spec.flip_pair(sample, root, random.Random(1), Path(tmp))
+        still = replace(real, ctrl_frames=real.base_frames)       # the control replaces a frame by itself
+        tally = Tally(totals=defaultdict(int), gold_hist=defaultdict(list))
+        measured = run_sample(None, OnePairSpec(still), sample, root, random.Random(0), Path(tmp), True, tally)
+        assert measured is False and dict(tally.totals) == {"null_edit": 1}, "skipped before any forward"
+        try:
+            run_sample(None, OnePairSpec(replace(still, kind="generic")), sample, root, random.Random(0), Path(tmp),
+                       True, tally)
+            raise RuntimeError("a rendered pair with a null edit must stop the run")
+        except NullEdit:
+            pass
 
 
 def test_base_spec_has_no_flip_protocol() -> None:

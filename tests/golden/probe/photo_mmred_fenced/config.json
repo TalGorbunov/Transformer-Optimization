@@ -8,6 +8,7 @@
  "backbone": "qwen2.5-vl-7b",
  "model": null,
  "max_pixels": 0,
+ "res": null,
  "qtypes": [
   "first_app",
   "who_spend"

@@ -38,6 +38,7 @@ CODE_DIRS = ("core", "experiments")    # what a run's numbers depend on: git_dir
 GIT_TIMEOUT_SECONDS = 60               # /home is NFS: provenance must not hang a run on a loaded server
 GIT_KEYS = ("git_sha", "git_dirty")    # the keys write_config adds
 RESUME_FREE_KEYS = ("resume", "output", "res_kwargs") + GIT_KEYS   # config keys a resumed run may differ in
+RESOLUTION_MODES = ("lo", "hi")        # the keys of BackboneSpec.res_modes (core/backbones/base.py)
 
 
 @dataclass(frozen=True)
@@ -70,11 +71,16 @@ def add_data_args(parser: Any, *, frame_set: bool = True) -> None:
         parser.add_argument("--frame-set", default=None, help="video datasets: stored frames to read (native | 512)")
 
 
-def add_model_args(parser: Any) -> None:
-    """Which backbone and how it sees a frame: --backbone --model --max-pixels."""
+def add_model_args(parser: Any, *, resolution: bool = False) -> None:
+    """Which backbone and how it sees a frame: --backbone --model --max-pixels [--res]. `resolution` adds --res
+    for the scripts that pass it on to load_model (evaluate.py declares its own, next to --unit)."""
     parser.add_argument("--backbone", default=DEFAULT_BACKBONE, choices=sorted(BACKBONES))
     parser.add_argument("--model", default=None, help="HF id / path overriding the backbone spec's model_id")
     parser.add_argument("--max-pixels", type=int, default=0, help="processor's pixel bound per frame (0 = its default)")
+    if resolution:
+        parser.add_argument("--res", choices=RESOLUTION_MODES, default=None,
+                            help="the backbone's named resolution mode (replaces --max-pixels); InternVL: lo = one "
+                                 "tile per frame, unset = the processor's dynamic tiling")
 
 
 def add_output_args(parser: Any) -> None:
@@ -213,11 +219,17 @@ def rows_per_stratum(rows: Sequence[Sample], spec: DatasetSpec, strata: Optional
 
 # ------------------------------------------------------------------ model
 
-def load_model(spec: BackboneSpec, *, max_pixels: int = 0) -> ModelRuntime:
-    """The frozen backbone with the processor's pixel bound applied. The loader is looked up on core.backbones.base
-    at call time: tests/_golden.py swaps that one function for a tiny random model."""
+def load_model(spec: BackboneSpec, *, max_pixels: int = 0, res: Optional[str] = None) -> ModelRuntime:
+    """The frozen backbone with the processor's pixel bound, or the spec's named resolution mode `res`, applied.
+    The loader is looked up on core.backbones.base at call time: tests/_golden.py swaps that one function for a
+    tiny random model."""
+    if res and max_pixels:
+        raise SystemExit("give --res or --max-pixels, not both")
     runtime = bb.load_runtime(spec)
     bb.set_max_pixels(spec, runtime.processor, max_pixels)
+    applied = bb.set_resolution(spec, runtime.processor, res)
+    if applied:
+        print(f"[model] resolution mode {res}: {applied}", flush=True)
     return runtime
 
 

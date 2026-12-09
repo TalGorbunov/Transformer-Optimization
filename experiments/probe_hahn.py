@@ -74,6 +74,7 @@ ARMS = ("plain", "qfirst", "fenced", "gated")
 UNFENCED_ARMS = (("plain", "paper"), ("qfirst", "question-first"))     # (arm, layout)
 FENCED_ARMS = ("fenced", "gated")
 FENCED_LAYOUT = "question-first"
+ABLATE_KIND = "ablate"                 # FlipPair.kind of a frame-ablation pair (core.data.videoqa.flip_pair)
 PAIR_COLUMNS = ("qid", "qtype", "n_frames", "gold", "flip_t", "flip_kind", "arm", "layer", "locus", "dnorm",
                 "base_norm")
 LOGIT_COLUMNS = ("qid", "qtype", "n_frames", "gold", "arm", "flip_kind", "margin_base", "margin_flip", "pred_base",
@@ -142,11 +143,17 @@ class PairRun:
 
 # ------------------------------------------------------------------ members
 
+class NullEdit(AssertionError):
+    """A member whose one edited frame equals the base frame byte for byte. On an ablation pair that is a property
+    of the video (a still passage: the replacement pool frame is the same picture; VNBench video9812 at N = 64,
+    job 346251) and the row is skipped; on a rendered pair it is a renderer error and stays fatal."""
+
+
 def assert_pair_identity(a: List[bytes], b: List[bytes], t: int, tag: str) -> None:
     for i, (x, y) in enumerate(zip(a, b)):
         same = hashlib.sha256(x).hexdigest() == hashlib.sha256(y).hexdigest()
         if i == t and same:
-            raise AssertionError(f"[{tag}] edited frame {i} is byte-identical")
+            raise NullEdit(f"[{tag}] edited frame {i} is byte-identical")
         if i != t and not same:
             raise AssertionError(f"[{tag}] non-edited frame {i} differs between members")
 
@@ -380,7 +387,14 @@ def run_sample(probe: Probe, spec: DatasetSpec, sample: Sample, data_root: Path,
         return False
     if pair is None:
         return False
-    blobs = read_members(pair, sample.qid)
+    try:
+        blobs = read_members(pair, sample.qid)
+    except NullEdit as exc:
+        if pair.kind != ABLATE_KIND:
+            raise
+        print(f"  [skip] {sample.qid}: {exc}", flush=True)
+        tally.totals["null_edit"] += 1
+        return False
     same, compared = render_canary(sample, pair, blobs[0])
     tally.canary_same += same
     tally.canary_compared += compared
@@ -442,7 +456,7 @@ def summarise(run_dir: Path, header: str, qtypes: Sequence[str], tally: Tally) -
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     add_data_args(parser.add_argument_group("data"))
-    add_model_args(parser.add_argument_group("backbone"))
+    add_model_args(parser.add_argument_group("backbone"), resolution=True)
     rows = parser.add_argument_group("rows (--qtypes default: the dataset's probe cell; steps_in_room on MMReD)")
     add_row_args(rows, limit=50, limit_help="pairs per qtype")
     rows.add_argument("--controls", type=int, default=12, help="pairs per qtype that also run replay/ctrl/perm")
@@ -469,7 +483,7 @@ def main() -> int:
                        "model_id": bspec.model_id})
     gold_set = set(args.gold_set) if args.gold_set else None
 
-    runtime = load_model(bspec, max_pixels=args.max_pixels)
+    runtime = load_model(bspec, max_pixels=args.max_pixels, res=args.res)
     reader = make_reader(runtime, spec, hooks=True)
     probe = Probe(reader=reader, hs_layers=args.hs_layers, arms=args.arms, max_seq_tokens=args.max_seq_tokens,
                   tables=Tables(out))

@@ -66,6 +66,10 @@ def test_flags() -> None:
                           "split": "test", "frame_set": None, "backbone": "qwen2.5-vl-7b", "model": None,
                           "max_pixels": 0, "qtypes": None, "limit": 0, "seed": 0}
     assert "frame_set" not in vars(parser_of(frame_set=False).parse_args([]))
+    with_resolution = argparse.ArgumentParser()
+    add_model_args(with_resolution, resolution=True)
+    assert with_resolution.parse_args([]).res is None, "unset = the processor's own default"
+    assert with_resolution.parse_args(["--res", "lo"]).res == "lo"
     assert resolve_backbone(args) is get_backbone("qwen2.5-vl-7b")
     swapped = resolve_backbone(parser_of().parse_args(["--model", "/some/path"]))
     assert swapped.model_id == "/some/path" and swapped.name == "qwen2.5-vl-7b"
@@ -215,6 +219,32 @@ def test_load_model_looks_the_loader_up_at_call_time() -> None:
     assert untouched.processor.image_processor.max_pixels is None, "0 leaves the processor's default"
     assert bounded.processor.image_processor.max_pixels == 151200
     assert bounded.processor.image_processor.size["longest_edge"] == 151200
+
+
+def test_load_model_applies_the_resolution_mode() -> None:
+    """--res reaches the processor both ways (attribute and per-call kwargs: InternVL's chat-template path
+    overrides the attribute alone, core.backbones.base.set_resolution), and excludes --max-pixels."""
+    spec = get_backbone("internvl3.5-8b")
+
+    def fake_loader(_backbone: Any, **_kwargs: Any) -> Any:
+        return SimpleNamespace(processor=SimpleNamespace(image_processor=SimpleNamespace(crop_to_patches=True)))
+
+    original = bb.load_runtime
+    bb.load_runtime = fake_loader
+    try:
+        default = load_model(spec)
+        one_tile = load_model(spec, res="lo")
+        try:
+            load_model(get_backbone("qwen2.5-vl-7b"), max_pixels=151200, res="lo")
+            raise AssertionError("--res with --max-pixels must exit")
+        except SystemExit as exc:
+            assert "not both" in str(exc)
+    finally:
+        bb.load_runtime = original
+    assert default.processor.image_processor.crop_to_patches is True, "unset leaves the tiling default"
+    assert not hasattr(default.processor, "_res_call_kwargs")
+    assert one_tile.processor.image_processor.crop_to_patches is False
+    assert one_tile.processor._res_call_kwargs == {"crop_to_patches": False}
 
 
 def test_run_dir_and_config() -> None:
