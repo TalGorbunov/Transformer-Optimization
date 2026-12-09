@@ -18,11 +18,9 @@
 # Knobs (env; lists space-separated; NO commas): COMMANDS (required: the cell file)  REUSE_MODEL (1: load a backbone
 #   once for the commands that share it; 0 = a fresh load per command)  MMRED_SPLITS ("seq_len_8_test seq_len_64_test")
 #   VNBENCH_STAGE (0)  OUT_BASE  STAGE (common.sh: 0 = stage nothing, the dry-run setting)
-#   SIDE  a shell command line run in the background on the job's spare cores while the chain uses the GPU, e.g.
-#         CPU tests or gate fits ("VAR=x bash sbatch/tests.sbatch"; no commas). Why: cpu-amd is the lowest priority
-#         tier (2026-12-09: 54 jobs pending there, none running, the oldest for five hours) and CPU-only jobs are
-#         refused everywhere else. Its output goes to logs/<job name>-<job id>.side.out; the job waits for it.
-#         CUDA_VISIBLE_DEVICES is emptied for it. Golden tests need the goldens' CPU family: -p a100-public.
+#   SIDE  (common.sh: start_side / finish_side) a shell command line run in the background on the job's spare
+#         cores while the chain uses the GPU, e.g. CPU tests or gate fits ("VAR=x bash sbatch/tests.sbatch").
+#         Golden tests need the goldens' CPU family: -p a100-public.
 # Submit:
 #   SLURM_SUBMIT_DIR=$PWD DRY_RUN=1 STAGE=0 COMMANDS=sbatch/mechanism/cells/s0_readers.txt bash sbatch/mechanism/chain.sbatch
 #   sbatch --nodes=1 -p a100-public --qos=2h_2g --time=01:30:00 \
@@ -43,17 +41,8 @@ STAGE="${VNBENCH_STAGE:-0}" stage_video data/vnbench
 export VNBENCH_ROOT="$DATA_ROOT"
 echo "[chain] MMRED_ROOT=$MMRED_ROOT VNBENCH_ROOT=$VNBENCH_ROOT OUT_BASE=$OUT_BASE"
 REUSE_ARGS=(); [ "${REUSE_MODEL:-1}" = "1" ] && REUSE_ARGS=(--reuse-model)
-SIDE_PID=""
-if [ -n "${SIDE:-}" ] && [ "${DRY_RUN:-0}" != "1" ]; then
-  SIDE_LOG="logs/${SLURM_JOB_NAME:-chain}-${SLURM_JOB_ID:-local}.side.out"
-  echo "[chain] side task -> $SIDE_LOG: $SIDE"
-  CUDA_VISIBLE_DEVICES="" bash -c "$SIDE" > "$SIDE_LOG" 2>&1 &
-  SIDE_PID=$!
-fi
+start_side
 python -u sbatch/lib/run_chain.py "$COMMANDS" "${REUSE_ARGS[@]}"
 CHAIN_STATUS=$?
-if [ -n "$SIDE_PID" ]; then
-  wait "$SIDE_PID"
-  echo "[chain] side task exit status $?; its last line: $(tail -1 "$SIDE_LOG")"
-fi
+finish_side
 exit "$CHAIN_STATUS"

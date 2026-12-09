@@ -7,6 +7,7 @@
 #   - stage_split <split>: copy one benchmark split's tarball to the node-local NVMe ($TMPDIR) and
 #     export DATA_ROOT so scripts read frames locally (per-split tarballs are written by
 #     experiments/prepare_data.py next to the extracted tree). No-op if already staged.
+#   - start_side / finish_side: the SIDE knob (a CPU command line run on a GPU job's spare cores)
 # Twin: legacy/v1/slurm/lib/common.sh (minus the park-era ROOTS_INLENGTH list).
 
 set -uo pipefail
@@ -79,4 +80,23 @@ stage_video() {
   done
   export DATA_ROOT="$dst"
   echo "[stage_video] DATA_ROOT=$DATA_ROOT ($(find "$dst" -name '*.jpg' | wc -l) frames)"
+}
+
+# SIDE="<command line>": CPU work (tests, gate fits; no commas) run in the background of a GPU job that runs anyway.
+# Why: cpu-amd is the lowest priority tier and starves in daytime (2026-12-09: 54 jobs pending, none running), and
+# CPU-only jobs are refused on every other partition. Never request a GPU only to run a side task.
+# start_side before the GPU work, finish_side after it (the job waits for the side task; its exit status is logged,
+# not returned). Output: logs/<job name>-<job id>.side.out. CUDA_VISIBLE_DEVICES is emptied for it.
+SIDE_PID=""
+start_side() {
+  if [ -z "${SIDE:-}" ] || [ "${DRY_RUN:-0}" = "1" ]; then return 0; fi
+  SIDE_LOG="logs/${SLURM_JOB_NAME:-job}-${SLURM_JOB_ID:-local}.side.out"
+  echo "[side] -> $SIDE_LOG: $SIDE"
+  CUDA_VISIBLE_DEVICES="" bash -c "$SIDE" > "$SIDE_LOG" 2>&1 &
+  SIDE_PID=$!
+}
+finish_side() {
+  if [ -z "$SIDE_PID" ]; then return 0; fi
+  wait "$SIDE_PID"
+  echo "[side] exit status $?; its last line: $(tail -1 "$SIDE_LOG")"
 }
