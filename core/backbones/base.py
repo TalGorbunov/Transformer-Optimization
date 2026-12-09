@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import torch
 
 from ..fence import Span, build_block_mask, hide_cols_for, layout_blocks, reset_positions, sliding_window_mask
-from ..model import ModelRuntime, get_rope_index_fn, text_config
+from .runtime import ModelRuntime, get_rope_index_fn, text_config
 
 
 @dataclass(frozen=True)

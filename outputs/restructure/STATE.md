@@ -46,8 +46,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R1 | green | `74a628f` | `diff -r` of core/ experiments/ sbatch/ tests/ vs legacy/v3/: empty (97 tracked files = 97 copied) |
 | R2 | green | `9e4e19b` | goldens (30 evaluate + 6 capture + 9 probe scenarios) byte-equal in two check runs on two nodes (jobs 344193 n308, 344194 n312: 3/3 each); baseline suite 13/13 (job 344090) |
 | R3 | green | `382ec4e` | legacy/v3 vs root, one GPU: 4/4 cells IDENTICAL on (qid, raw, pred, kept) (jobs 344050, 344316, a100 n309); side A inside every stored interval |
-| R4 | green | (this commit) | units 14/14 (344318); evaluate goldens 30/30 (344329); capture + probe goldens 2/2 on the goldens' CPU family (344564, n306) |
-| R5 | pending | | |
+| R4 | green | `cb88c20` | units 14/14 (344318); evaluate goldens 30/30 (344329); capture + probe goldens 2/2 on the goldens' CPU family (344564, n306) |
+| R5 | green | (this commit) | units 14/14 (344331); evaluate goldens 30/30 (344330); capture + probe goldens 2/2 (344565, n306); proofs ran on `draft/r5`, byte-equal to the commit |
 | R6 | pending | | |
 | R7 | pending | | |
 | R8 | pending | | |
@@ -303,3 +303,8 @@ exit), `RowWriter`, `git_state`, `open_run_dir` cases in `tests/test_common.py`.
 ### 2026-12-09 R4 — GREEN
 - Units: job **344318** 14/14 (per-file mode, n322). Goldens: `test_evaluate_golden` 30/30 (job **344329**,
   n322), `test_capture_golden` + `test_probe_golden` 2/2 (job **344564**, n306).
+
+### 2026-12-09 R5 — GREEN
+- `outputs/restructure/draft/r5/{core,experiments,tests}` copied into the working tree; `diff -r` against the
+  draft: empty. Units: job **344331** 14/14 (per-file mode). Goldens: evaluate 30/30 (job **344330**, n322),
+  capture + probe 2/2 (job **344565**, n306).

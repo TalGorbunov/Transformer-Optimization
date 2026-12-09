@@ -58,12 +58,12 @@ if str(_REPO) not in sys.path:
 
 from core.backbones import BACKBONES, DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
+from core.backbones.runtime import get_layers, get_rope_index_fn  # noqa: E402
 from core.data import DATASETS, get_dataset, stratified_order  # noqa: E402
 from core.data.base import DatasetSpec  # noqa: E402
 from core.fence import FENCED_SDPA, FenceHooks, build_block_mask, hide_cols_for, reset_positions  # noqa: E402
 from core.mmred import NUMERIC_QTYPES, evidence_frames, frames, load_split, recompute_answer, states  # noqa: E402
 from core.mmred import stratified_order as mmred_stratified_order  # noqa: E402
-from core.model import get_layers, get_rope_index_fn  # noqa: E402
 from core.prompt import build_messages  # noqa: E402
 from experiments._diag_common import (ANSWER_PREFIX, QKCapture, answer_vocab, attention_dims, block_masses,  # noqa: E402
                                       gold_index, margin_of, rank_auc, row_attention)

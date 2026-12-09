@@ -74,6 +74,7 @@ if str(_REPO) not in sys.path:
 
 from core.backbones import BACKBONES, DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
+from core.backbones.runtime import get_layers  # noqa: E402
 from core.data import DATASETS, DEFAULT_DATASET, get_dataset, stratified_order  # noqa: E402
 from core.data.videoqa import UNIT_OFFSETS  # noqa: E402
 from core.fastpath import fenced_forward  # noqa: E402
@@ -82,7 +83,6 @@ from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, ReadGeometry
                          first_logits_dense, first_logits_fenced, kept_indices, kept_sample, letter_readout,
                          load_gate, load_kept_sets, merge_kept_runs, option_letters, two_pass_read)
 from core.metrics import bootstrap_ci  # noqa: E402
-from core.model import get_layers  # noqa: E402
 from core.prompt import ARMS, LAYOUTS, build_messages  # noqa: E402
 
 

@@ -1,39 +1,24 @@
-"""Loading the frozen backbone and reaching into it (the Qwen-named API; the spec-aware one is
-core.backbones.base, which these shims call).
+"""TEMPORARY shim (restructure step R5; deleted at R10 / R11 with its last callers).
 
-Twin: legacy/v1/gnnformer/runtime.py (150 lines).
+The backbone-agnostic handles (ModelRuntime, get_layers, text_config, get_rope_index_fn, move_to_device) moved to
+core.backbones.runtime and are re-exported here. What still lives here is the Qwen-named API of the scripts that
+address the model by name instead of by spec: load_runtime (experiments/probe_hahn.py) and the three-key
+special_ids (tests/test_model.py, tests/test_backbones.py). Frozen original: legacy/v3/core/model.py.
 
 Contract (tests/test_model.py — CPU parts only; loading needs a GPU):
   * load_runtime() defaults to MODEL_ID, 4-bit nf4 + double quant, bf16 compute, sdpa.
     "eager" is refused (masks + speed). The model is put in eval() and never trained.
-  * get_layers() returns the language-model decoder layer list across HF layout variants.
   * special_ids() returns the ids of VISION_START / VISION_END / IMAGE_PAD.
-  * get_rope_index_fn() finds the M-RoPE position builder through the HF nesting.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Dict
 
-import torch
-
+from .backbones.runtime import ModelRuntime, get_layers, get_rope_index_fn, move_to_device, text_config
 from .constants import MODEL_ID
 
-
-@dataclass(frozen=True)
-class ModelRuntime:
-    model_name: str
-    processor: Any
-    model: Any
-    spec: Any = None            # the core.backbones.BackboneSpec this runtime was loaded from
-
-    @property
-    def tokenizer(self) -> Any:
-        return self.processor.tokenizer
-
-    @property
-    def device(self) -> torch.device:
-        return self.model.device
+__all__ = ["ModelRuntime", "get_layers", "get_rope_index_fn", "load_runtime", "move_to_device", "special_ids",
+           "text_config"]
 
 
 def load_runtime(model_name: str = MODEL_ID, *, attn_implementation: str = "sdpa",
@@ -50,25 +35,6 @@ def load_runtime(model_name: str = MODEL_ID, *, attn_implementation: str = "sdpa
     return _load_runtime(spec, attn_implementation=attn_implementation, use_4bit=use_4bit, device_map=device_map)
 
 
-def get_layers(model: Any) -> Any:
-    """The LM decoder layer list (model.model.language_model.layers on this HF version).
-    Twin: runtime.py:70 (verbatim)."""
-    for getter in (
-        lambda m: getattr(getattr(getattr(m, "model", None), "language_model", None), "layers", None),
-        lambda m: getattr(getattr(m, "language_model", None), "layers", None),
-        lambda m: getattr(getattr(m, "model", None), "layers", None),
-    ):
-        layers = getter(model)
-        if layers is not None and len(layers) > 0:
-            return layers
-    raise RuntimeError("couldn't find transformer decoder layers on this model")
-
-
-def text_config(model: Any) -> Any:
-    """The text sub-config (hidden_size, num_hidden_layers, rope_scaling...). Twin: runtime.py:83."""
-    return model.config.text_config if hasattr(model.config, "text_config") else model.config
-
-
 def special_ids(processor: Any) -> Dict[str, int]:
     """{'vision_start': id, 'vision_end': id, 'image_pad': id} via the tokenizer — the Qwen
     spec's ids in the legacy three-key shape (core.backbones.base.special_ids also carries
@@ -77,27 +43,3 @@ def special_ids(processor: Any) -> Dict[str, int]:
     from .backbones.qwen2_5_vl import QWEN2_5_VL_7B
 
     return _special_ids(QWEN2_5_VL_7B, processor).legacy()
-
-
-def get_rope_index_fn(model: Any) -> Any:
-    """The model's multimodal RoPE position builder (its location differs across HF versions
-    and wrappers): walks PEFT's get_base_model() and the `.model` nesting (ForConditionalGeneration
-    -> inner model) until an object owns get_rope_index. Twin: runtime.py:110 (two levels only —
-    the 2026-09-23 C2 failure: a PeftModel resolves `.model` to the OUTER model, one level short)."""
-    obj = model
-    for _ in range(6):
-        fn = getattr(obj, "get_rope_index", None)
-        if callable(fn):
-            return fn
-        base = getattr(obj, "get_base_model", None)       # PeftModel -> the wrapped model
-        nxt = base() if callable(base) else None
-        if nxt is None or nxt is obj:
-            nxt = getattr(obj, "model", None)              # ForConditionalGeneration -> inner model
-        if nxt is None or nxt is obj:
-            break
-        obj = nxt
-    raise RuntimeError("get_rope_index not found on this model")
-
-
-def move_to_device(inputs: Dict[str, Any], device: Any) -> Dict[str, Any]:
-    return {k: (v.to(device) if hasattr(v, "to") else v) for k, v in inputs.items()}

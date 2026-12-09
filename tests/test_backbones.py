@@ -214,7 +214,7 @@ def test_rope_index_lookup_through_wrappers():
     """get_rope_index lives on the inner text-vision model; the lookup must reach it through
     ForConditionalGeneration and a PEFT-style wrapper whose `.model` resolves to the OUTER model
     (the 2026-09-23 C2 failure)."""
-    from core.model import get_rope_index_fn
+    from core.backbones.runtime import get_rope_index_fn
 
     class Inner:
         def get_rope_index(self, *a, **k):

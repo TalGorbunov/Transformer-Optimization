@@ -53,9 +53,10 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from core.backbones.runtime import get_layers, get_rope_index_fn  # noqa: E402
 from core.fence import FENCED_SDPA, FenceHooks, build_block_mask, hide_cols_for, layout_blocks, reset_positions, slot_positions  # noqa: E402
 from core.mmred import as_sequence, load_split, render_sequence, stratified_order  # noqa: E402
-from core.model import get_layers, get_rope_index_fn, load_runtime, special_ids  # noqa: E402
+from core.model import load_runtime, special_ids  # noqa: E402
 from experiments._diag_common import (ANSWER_PREFIX, FLIP_QTYPES, answer_vocab, build_pair,  # noqa: E402
                                       encode_prompt, gold_index, margin_of)
 

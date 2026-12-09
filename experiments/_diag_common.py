@@ -24,10 +24,10 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import numpy as np
 import torch
 
+from core.backbones.runtime import text_config
 from core.constants import CHARS, NOBODY, ROOMS
 from core.mmred import (NUMERIC_QTYPES, evidence_frames, parse_question, recompute_answer, states,
                         with_char_moved)
-from core.model import text_config
 
 ANSWER_PREFIX = '{ "answer": "'      # teacher-forced assistant prefix; the next token is the answer's first token
 
@@ -298,7 +298,7 @@ def encode_prompt(processor: Any, frames: Sequence[Any], question: str, layout: 
                   device: Any) -> Dict[str, Any]:
     """Chat-template encode (core.prompt.build_messages) + the teacher-forced JSON prefix, so the
     last position's next-token logits are the answer's first token."""
-    from core.model import move_to_device
+    from core.backbones.runtime import move_to_device
     from core.prompt import build_messages
 
     msgs = build_messages(frames, question, layout=layout)

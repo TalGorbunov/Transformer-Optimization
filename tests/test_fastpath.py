@@ -27,7 +27,7 @@ from core.backbones import base as bb
 from core.constants import MODEL_ID
 from core.fastpath import fenced_forward, language_model, lm_head, merged_embeds
 from core.fence import FENCED_SDPA, FenceHooks, greedy_decode
-from core.model import get_layers
+from core.backbones.runtime import get_layers
 from core.prompt import SYSTEM_PROMPT, build_messages
 
 Q = "How many steps did Daniel spend in the Kitchen?"

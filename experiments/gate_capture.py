@@ -44,10 +44,10 @@ if str(_REPO) not in sys.path:
 
 from core.backbones import BACKBONES, DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
+from core.backbones.runtime import get_layers  # noqa: E402
 from core.data import DATASETS, DEFAULT_DATASET, get_dataset, stratified_order  # noqa: E402
 from core.fastpath import fenced_forward  # noqa: E402
 from core.fence import FENCED_SDPA, FenceHooks  # noqa: E402
-from core.model import get_layers  # noqa: E402
 from core.prompt import ARMS, build_messages  # noqa: E402
 
 CAPTURE_ARMS = tuple(a for a in ARMS if ARMS[a].gate == "none")
