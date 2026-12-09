@@ -40,7 +40,7 @@ done
 if [ "${#SPLITS[@]}" -gt 0 ] && [ "$STAGED_ALL" = "1" ]; then MMRED_ROOT="$DATA_ROOT"; fi
 STAGE="${VNBENCH_STAGE:-0}" stage_video data/vnbench
 export VNBENCH_ROOT="$DATA_ROOT"
-echo "[chain] MMRED_ROOT=$MMRED_ROOT VNBENCH_ROOT=$VNBENCH_ROOT OUT_BASE=$OUT_BASE"
+echo "[chain] COMMANDS=$COMMANDS MMRED_ROOT=$MMRED_ROOT VNBENCH_ROOT=$VNBENCH_ROOT OUT_BASE=$OUT_BASE"
 REUSE_ARGS=(); [ "${REUSE_MODEL:-1}" = "1" ] && REUSE_ARGS=(--reuse-model)
 start_side
 python -u sbatch/lib/run_chain.py "$COMMANDS" "${REUSE_ARGS[@]}"
