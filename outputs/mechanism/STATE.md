@@ -412,3 +412,6 @@ and report) or `inconclusive` (with the reason).
 - B3 rerun so far (constrained readout, the same 480 rows, parse_fail 0): 32B seq 8 / 16 = 0.665 / 0.554;
   7B 0.552 / 0.425 (7B free generation on the same seq-8 rows: 0.525).
 - M1: 22 of 30 plain runs and 20 of 24 gated runs done after 35 minutes.
+- 13:10 345540 `c1_vnbench_N128` ended as predicted: CHAIN PASSED 7/11 (P, O, the capture and the four selections done;
+  the four G reads failed at import). **Resubmitted: job 346351** (a100/l40s, 24h_4g, 03:00:00, N=128): only the four G
+  reads are left; the seven finished commands carry their done markers.
