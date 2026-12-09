@@ -170,3 +170,36 @@ and report) or `inconclusive` (with the reason).
   `outputs/mechanism/c1/{vnbench,mmred_seq8,mmred_seq64}/{T,E}/`.
 - Preflight at submit: 2h_2g 3 free, 24h_1g 3 free (one B3 job on it), 24h_4g 3 free; 12h_4g full (R10's A/B and
   two B3 jobs). All five pend on Resources / Priority (GPUs busy again).
+
+### 2026-12-09 07:34 B1 — epoch 1 of 3 done on every seed; an early look at the epoch-1 adapters is queued
+- Trainers 344086 / 344087 / 344088 after their first epoch (about 9.5 h each): train loss 0.091 / 0.089 / 0.091,
+  **val accuracy 0.645 / 0.570 / 0.635** (200 val rows of seq 8 + 16; the frozen plain model reads seq 8 test at
+  0.515). Two more epochs to go (the 40 h wall holds about 28.5 h).
+- The epoch-1 adapters were copied aside (`outputs/mechanism/b1_lora/adapters_ep0/seed{0,1,2}`; the trainer
+  overwrites its `adapter/` when a later epoch improves) and are read on a subset as an early warning, not as
+  the cell's result: **jobs 345502 / 345503 / 345504** `b1_prev_s{0,1,2}` (`b1_eval.sbatch`, test seq 8 / 32 / 64 / 128,
+  the first 240 rows of the class-interleaved order, `--qos=4d_1g --time=04:30:00`) ->
+  `outputs/mechanism/b1_lora/eval_ep0_preview/seed{0,1,2}/seq_len_<N>_test/`. If these adapters already hold at
+  N >= 32, that is the cell's "changes the claim" column and is reported at once. The full evaluation (all 1,200
+  rows, the final adapters) follows when training ends.
+
+### 2026-12-09 07:57 S0 selectors — GREEN (job 345489, n313, 00:26:15); C1 chains and B2 (VNBench) submitted
+- `cells/s0_select.txt`: 7/7. `tests/test_select_frames.py` ALL OK. **The gate route equals the in-scan gate**:
+  the stored gate applied to the smoke's N=64 capture keeps the same frames as `evaluate --gate-npz` on all 18 rows,
+  and the `--kept-from` read gives the same `raw` on all 18. So G through one capture + `select_frames gate` is
+  the stored method's G.
+- SigLIP selector runs (text through the checkpoint's `tokenizer.json`): on 9 VNBench N=8 rows top-k at the row's own
+  k finds the exact needle set on 8 (the needles are inserted images; a full-cell number, not this one, decides B2);
+  on 6 MMReD seq 8 rows 3. Run dirs `outputs/_scratch/mechanism_s0/select/`.
+- **C1 chains** (`cells/c1_vnbench.txt` / `c1_mmred.txt`: P, O, capture, select stored + three seeds, four G reads;
+  about 23 GPU-h), `-p a100-public,l40s-public,l40s-shared`:
+  - **Job 345539** `c1_vnbench_N64` (`24h_4g`, 08:00:00) -> `outputs/mechanism/c1/vnbench_N64/`
+  - **Job 345540** `c1_vnbench_N128` (`24h_4g`, 12:00:00) -> `outputs/mechanism/c1/vnbench_N128/`
+  - **Job 345541** `c1_mmred_seq8` (`4d_1g`, 04:00:00) -> `outputs/mechanism/c1/mmred_seq8/`
+  - **Job 345542** `c1_mmred_seq64` (`4d_1g`, 10:30:00) -> `outputs/mechanism/c1/mmred_seq64/`
+  The gates they read are being fitted by the side tasks of 345490 (VNBench: 12 of 15 done) and 345493 (MMReD);
+  a chain that reaches its select step before a gate exists fails that step and its G reads only, and a resubmit
+  runs what is left.
+- **B2**: **job 345543** `b2_vnbench` (`cells/b2_vnbench.txt`, 20 commands; `72h_8g`, 12:00:00) ->
+  `outputs/mechanism/b2/vnbench/planted_N<N>/{select,kevidence,k4,k8}/`. `b2_mmred` waits for a free QOS slot.
+- Slots at submit: 24h_4g 2 free, 4d_1g 2 free, 72h_8g 1 free; 12h_4g and 24h_1g full.
