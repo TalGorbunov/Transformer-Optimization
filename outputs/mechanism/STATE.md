@@ -72,3 +72,22 @@ and report) or `inconclusive` (with the reason).
 - Eval smoke run dir `outputs/_scratch/b1_eval_smoke/seq_len_8_test/20261208_210527_faithful/`: the smoke adapter
   loads through `legacy/v2/experiments/evaluate.py --adapter … --arm plain`, 20 rows, parse_fail 0, 8/20 = 0.400
   (an 80-row adapter; the number means nothing, the pipeline works). The full evaluation waits for the adapters.
+
+### 2026-12-09 07:40 R8 + R9 committed (`19c6e5a`, `852aa3b`): B2, B3, C1, C2 unblocked; S0 (readers) submitted
+- **How the unblocked cells run** (decided here, from the stored runs' configs and the cost of a python start):
+  - One python process per job: `sbatch/mechanism/chain.sbatch` + `sbatch/lib/run_chain.py` run the commands of a
+    cell file (`sbatch/mechanism/cells/<cell>.txt`) one after another. A python start costs 5–16 min on the loaded
+    `/home` (restructure log, job 344568) and the four cells are about a hundred short runs. `--reuse-model` loads
+    a backbone once per job; each command gets a fresh copy of the processor, and a forward-hook count guards the
+    model between commands. S0 checks the reuse: the first command (fresh load) is repeated as the last one and
+    the two `eval.csv` must be equal row for row.
+  - Every "which frames are read" variant goes through one read path, `evaluate --two-pass --arm plain --kept-from
+    <qid,kept csv>`: O and the C2 position modes read the stored oracle kept sets
+    (`outputs/scaleup/*/qwen2.5-vl-7b/s4_method/.../twopass_oracle/*/eval.csv`), G reads kept sets that a new
+    `experiments/select_frames.py` writes by applying fold gates to a `gate_capture` of the test cell, and B2 reads
+    the SigLIP top-k sets the same script writes. The scan does not depend on the gate, so one capture per cell
+    serves every fold seed. S0 checks this route against the in-scan gate (`--gate-npz`) on the same rows.
+  - VNBench cells use the stored protocol: planted, `--frame-set native --max-pixels 151200`, frames read from /rg.
+- **S0 readers** (`cells/s0_readers.txt`, 17 commands, Qwen-7B): P, T, E, in-scan gated two-pass, `gate_capture
+  --fast --hs-layers 20`, `--kept-from` in the four position modes (VNBench N=64, MMReD seq8 / seq64); run dirs
+  under `outputs/_scratch/mechanism_s0/readers/`. Job id below.

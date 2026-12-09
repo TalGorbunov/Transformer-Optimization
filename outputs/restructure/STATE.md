@@ -51,7 +51,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R6 | green | `21606df` | units 16/16 (344344 + 344745 + 344844); evaluate goldens 30/30 (344345); capture + probe goldens 2/2 (344566, n306); `.json` goldens compared by value; proofs on `draft/r6`, byte-equal to the commit |
 | R7 | green | `2c5aba9` | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
 | R8 | green | `19c6e5a` | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
-| R9 | green | (this commit) | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
+| R9 | green | `852aa3b` | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
 | R10 | pending | | |
 | R11 | pending | | |
 | R12 | pending | | |
