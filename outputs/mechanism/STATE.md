@@ -569,3 +569,19 @@ and report) or `inconclusive` (with the reason).
   at N = 8, photograph plain + gated (1 row per task) and the flip probe (1 pair per task); side task = the
   draft's full CPU suite. Run dirs `outputs/_scratch/mechanism_s0/res/`. Dry-run read. Green = about 260 tokens
   per frame, gated filler mass 0, a pair on every task, `TESTS PASSED 24/24`.
+
+### 2026-12-09 17:10 S0 (`--res`) — GREEN (job 346912, n309, 00:24:17); the status command
+- CHAIN PASSED 3/3 from the draft tree. InternVL at `--res lo` (`[model] resolution mode lo: {'crop_to_patches':
+  False}`, recorded in every config.json): 265–269 tokens per frame at N = 8 (2,118–2,137 tokens per prompt; the
+  tiled runs had 6 K–27 K). Gated photograph: filler mass 0.0 on 9 of 9 rows. Flip probe: 1 pair on each of the 9
+  tasks, plain + gated. Run dirs `outputs/_scratch/mechanism_s0/res/{m2_vnbench_plain,m2_vnbench_gated,m4_internvl}/`.
+- Side task: the draft's full CPU suite, `TESTS PASSED 24/24  FAILED: none` (the 11 probe goldens with
+  `"res": null` in config.json; no other golden changed).
+- The commit and the three reruns wait for 346341, 346442 and 346584 to end.
+- 346442 `c1_mmred_seq64` will hit its 04:00:00 wall at 18:03 inside its last read (G_seed2; a read takes about
+  59 min, the wall leaves 44): my time estimate was short. A walltime extension is not permitted to users. The
+  resubmit runs that one read again (done markers skip the other ten).
+- For Tal (asked how to follow the jobs): `bash sbatch/mechanism/status.sh [job id]` prints, per job in the queue,
+  the wrapper, the cell file, the step and its python command, the log to tail and the newest run dir, read live
+  from squeue and the log (`db6095f`, `613cf2c`); `chain.sbatch` now prints its cell file in the log's first line.
+  From here on every submission is announced with job id, cell file, script, log and output folder.
