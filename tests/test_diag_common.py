@@ -1,5 +1,6 @@
 """CPU tests for experiments/_diag_common.py: the DIAG pair protocols on synthetic states, the
-rank AUC, the first-token margin, and row_attention's arithmetic against a direct softmax."""
+rank AUC, the first-token margin, and the per-block masses of an attention row (the row itself is
+core.attention's: tests/test_attention.py)."""
 from __future__ import annotations
 
 import random
@@ -55,31 +56,13 @@ def test_rank_auc_and_margin():
     assert dc.gold_index("char_at_frame", "Garden", list(ROOMS)) == 2
 
 
-def test_row_attention_matches_direct_softmax():
-    from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import apply_multimodal_rotary_pos_emb, repeat_kv
-
+def test_block_masses() -> None:
     torch.manual_seed(0)
-    T, nH, nKV, hd = 6, 2, 1, 4
-    dims = {"n_heads": nH, "n_kv": nKV, "head_dim": hd, "mrope_section": [1, 1, 0]}
-    q, k = torch.randn(1, T, nH * hd), torch.randn(1, T, nKV * hd)
-    cos, sin = torch.randn(3, 1, T, hd), torch.randn(3, 1, T, hd)
-
-    class _Att:  # stub with the one attribute row_attention reads
-        scaling = 0.7
-
-    class _Layer:
-        self_attn = _Att()
-
-    qk = dc.QKCapture.__new__(dc.QKCapture)
-    qk.q, qk.k, qk.cos, qk.sin = {0: q}, {0: k}, cos, sin
-    mask_row = torch.zeros(T); mask_row[3] = -65504.0
-    w = dc.row_attention(qk, [_Layer()], 0, T - 1, mask_row, dims)
-    qr, kr = apply_multimodal_rotary_pos_emb(q.view(1, T, nH, hd).transpose(1, 2), k.view(1, T, nKV, hd).transpose(1, 2), cos, sin, dims["mrope_section"])
-    kr = repeat_kv(kr, nH)[0]
-    ref = torch.softmax(torch.einsum("hd,htd->ht", qr[0][:, T - 1], kr) * 0.7 + mask_row, -1)
-    assert torch.allclose(w, ref, atol=1e-6) and float(w[:, 3].max()) == 0.0
-    bm = dc.block_masses(w, [(0, 2), (2, 5)])
-    assert bm.shape == (nH, 2) and torch.allclose(bm[:, 0], w[:, 0:2].sum(-1))
+    weights = torch.softmax(torch.randn(2, 6), dim=-1)           # [heads, keys]
+    masses = dc.block_masses(weights, [(0, 2), (2, 5)])
+    assert masses.shape == (2, 2)
+    assert torch.allclose(masses[:, 0], weights[:, 0:2].sum(-1))
+    assert torch.allclose(masses[:, 1], weights[:, 2:5].sum(-1))
 
 
 if __name__ == "__main__":

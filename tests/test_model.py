@@ -1,5 +1,6 @@
-"""CPU tests for core.model (token-level only; loading the backbone needs a GPU) and the
-real-tokenizer layout check that ties model, prompt and fence together.
+"""CPU tests at token level for the default backbone (loading it needs a GPU): its special-token ids and the
+real-tokenizer layout check that ties backbone, prompt and fence together. (core/model.py, which this file was
+named after, became core/backbones/runtime.py in 2026-12; its last shim is gone.)
 
 Run: python tests/test_model.py   (needs the Qwen2.5-VL processor in the HF cache; skips otherwise)
 """
@@ -8,17 +9,24 @@ from __future__ import annotations
 import os
 import sys
 from pathlib import Path
+from typing import Any, Dict
 
 _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from core.backbones import DEFAULT_BACKBONE, get_backbone
+from core.backbones import base as bb
 from core.constants import MODEL_ID
 from core.fence import frame_blocks, slot_positions
-from core.model import special_ids
 from core.prompt import build_messages
 
 NATIVE_TOKENS = 324   # 512 px render -> smart_resize 504 px -> (36/2)^2 merged patches
+
+
+def special_ids(processor: Any) -> Dict[str, int]:
+    """{'vision_start', 'vision_end', 'image_pad'} -> id for the default backbone (the legacy three-key shape)."""
+    return bb.special_ids(get_backbone(DEFAULT_BACKBONE), processor).legacy()
 
 
 def _processor():

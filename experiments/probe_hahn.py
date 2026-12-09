@@ -40,6 +40,7 @@ import sys
 import tempfile
 import time
 from collections import defaultdict
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -51,12 +52,12 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from core.backbones import DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.data import get_dataset  # noqa: E402
 from core.fence import layout_blocks, slot_positions  # noqa: E402
 from core.method import dense_forward, make_reader  # noqa: E402
 from core.mmred import as_sequence, load_split, render_sequence, stratified_order  # noqa: E402
-from core.model import load_runtime, special_ids  # noqa: E402
 from experiments._diag_common import (ANSWER_PREFIX, FLIP_QTYPES, answer_vocab, build_pair,  # noqa: E402
                                       encode_prompt, gold_index, margin_of)
 
@@ -113,10 +114,12 @@ def main() -> int:
     (out / "config.json").write_text(json.dumps({**vars(args), "cond": "base"}, indent=1, default=str))
     gold_set = set(args.gold_set) if args.gold_set else None
 
-    rt = load_runtime(args.model) if args.model else load_runtime()
+    bspec = get_backbone(DEFAULT_BACKBONE)               # Qwen2.5-VL-7B; --model replaces its HF id / path
+    if args.model:
+        bspec = replace(bspec, model_id=str(args.model))
+    rt = bb.load_runtime(bspec)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
-    bspec = rt.spec
-    sid = special_ids(processor)
+    sid = bb.special_ids(bspec, processor).legacy()      # the three-key dict core.fence.layout_blocks takes
     im_end_id = int(tok.convert_tokens_to_ids("<|im_end|>"))
     prefix_ids = tok(ANSWER_PREFIX, add_special_tokens=False).input_ids
     capture_mods = [L - 1 for L in args.hs_layers]

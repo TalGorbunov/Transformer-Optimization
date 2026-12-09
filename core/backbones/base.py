@@ -41,7 +41,7 @@ class SpecialIds:
     inner: Tuple[int, ...] = ()
 
     def legacy(self) -> Dict[str, int]:
-        """The three-key dict core.model.special_ids has always returned (tests/test_model.py)."""
+        """The three-key dict of the pre-seam code (core.fence.layout_blocks takes it; tests/test_model.py)."""
         return {"vision_start": self.vision_start, "vision_end": self.vision_end, "image_pad": self.image_pad}
 
 

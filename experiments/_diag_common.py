@@ -1,16 +1,14 @@
 """Shared pieces of the DIAG instruments (probe_hahn.py, probe_attention.py).
 
-Everything here is eval-only and model-agnostic apart from the Qwen2.5-VL attention geometry
-(28 heads, 4 KV heads, head_dim 128, M-RoPE section [16, 24, 24]) which is read from the config.
+Everything here is eval-only and model-agnostic.
 
   * answer vocabularies + first-token margins per qtype (digits / rooms / people);
   * one-frame flip pairs for count qtypes (k -> k+1, the legacy protocol) and for needle qtypes
     (char_at_frame: move the asked character at the asked step; n_char_at_frame: change the
     number of companions at the asked step) with an answer-preserving control edit in another frame;
-  * QKCapture: forward hooks on q_proj / k_proj (post-PEFT-wrap, so LoRA'd projections are seen)
-    and on the rotary (cos, sin) the text model hands every decoder layer; row_attention()
-    recomputes one query row's softmax over all keys exactly as Qwen2_5_VLAttention does
-    (scores = q.k * module.scaling + additive mask) — sdpa never exposes weights.
+  * block_masses / rank_auc: what the photograph does with one attention row. The row itself comes from
+    core.attention.AttentionRows (until 2026-12 from QKCapture + row_attention here: Qwen2.5-VL only, frozen in
+    legacy/v3/experiments/_diag_common.py and, as the parity reference, in tests/test_attention.py).
 
 Twins: legacy/v1/scripts/sparse/probe_attn_photo.py (photograph), probe_hahn_gated.py (pairs). The
 temperature / log-N scaling knobs of the D3 cells live in legacy/v2/experiments/_diag_common.py.
@@ -24,7 +22,6 @@ from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 import numpy as np
 import torch
 
-from core.backbones.runtime import text_config
 from core.constants import CHARS, NOBODY, ROOMS
 from core.mmred import (NUMERIC_QTYPES, evidence_frames, parse_question, recompute_answer, states,
                         with_char_moved)
@@ -185,88 +182,7 @@ def build_pair(row: Dict[str, Any], rng: random.Random, max_gold: Optional[int] 
     raise ValueError(f"no flip protocol for qtype {qtype!r}; supported: {FLIP_QTYPES}")
 
 
-# ------------------------------------------------------------------ attention geometry + hooks
-
-def attention_dims(model: Any) -> Dict[str, Any]:
-    tc = text_config(model)
-    n_heads = int(tc.num_attention_heads)
-    return {"n_heads": n_heads, "n_kv": int(tc.num_key_value_heads), "head_dim": int(tc.hidden_size) // n_heads,
-            "mrope_section": list(tc.rope_scaling["mrope_section"])}
-
-
-class QKCapture:
-    """Forward hooks that keep q_proj / k_proj outputs of chosen decoder modules and the rotary
-    (cos, sin) passed to decoder module 0. Install AFTER any PEFT wrap so the LoRA'd projections
-    are captured. Tensors are kept on device, detached, in the model dtype."""
-
-    def __init__(self, layers: Any, capture_layers: Sequence[int]):
-        self._layers = layers
-        self._capture = list(capture_layers)
-        self._handles: List[Any] = []
-        self.q: Dict[int, torch.Tensor] = {}
-        self.k: Dict[int, torch.Tensor] = {}
-        self.cos: Optional[torch.Tensor] = None
-        self.sin: Optional[torch.Tensor] = None
-
-    def install(self) -> "QKCapture":
-        def mk(store: Dict[int, torch.Tensor], L: int):
-            def hook(_m, _i, out):
-                store[L] = out.detach()
-            return hook
-
-        for L in self._capture:
-            att = self._layers[L].self_attn
-            self._handles.append(att.q_proj.register_forward_hook(mk(self.q, L)))
-            self._handles.append(att.k_proj.register_forward_hook(mk(self.k, L)))
-
-        def pe_hook(_m, hargs, hkwargs):
-            pe = hkwargs.get("position_embeddings")
-            if pe is None and len(hargs) >= 8:
-                pe = hargs[7]
-            if pe is not None:
-                self.cos, self.sin = pe[0].detach(), pe[1].detach()
-            return hargs, hkwargs
-
-        self._handles.append(self._layers[0].register_forward_pre_hook(pe_hook, with_kwargs=True))
-        return self
-
-    def clear(self) -> None:
-        self.q.clear(); self.k.clear(); self.cos = self.sin = None
-
-    def remove(self) -> None:
-        for h in self._handles:
-            h.remove()
-        self._handles = []
-
-
-def row_attention(qk: QKCapture, layers: Any, L: int, row: int, mask_row: Optional[torch.Tensor],
-                  dims: Dict[str, Any]) -> torch.Tensor:
-    """[H, T] softmax weights of query position `row` at decoder module L, recomputed as the
-    model computes them: rotary-embedded q.k * module.scaling + additive mask row (0 / MASK_MIN).
-    mask_row=None means plain causal (row is the last position, so every key is visible)."""
-    from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import apply_multimodal_rotary_pos_emb, repeat_kv
-
-    nH, nKV, hd = dims["n_heads"], dims["n_kv"], dims["head_dim"]
-    q = qk.q[L]
-    k = qk.k[L]
-    T = int(q.shape[1])
-    qh = q.view(1, T, nH, hd).transpose(1, 2).float()
-    kh = k.view(1, T, nKV, hd).transpose(1, 2).float()
-    assert qk.cos is not None and qk.sin is not None, "rotary embeddings were not captured"
-    qr, kr = apply_multimodal_rotary_pos_emb(qh, kh, qk.cos.float(), qk.sin.float(), dims["mrope_section"])
-    kr = repeat_kv(kr, nH // nKV)[0]                     # [H, T, D]
-    qrow = qr[0][:, row]                                 # [H, D]
-    sc = torch.einsum("hd,htd->ht", qrow, kr) * float(layers[L].self_attn.scaling)
-    if mask_row is not None:
-        sc = sc + mask_row.to(sc.device, sc.dtype)
-    else:
-        if row + 1 < T:
-            sc[:, row + 1:] = float("-inf")
-    w = torch.softmax(sc, dim=-1)
-    s = float(w.sum(-1).mean())
-    assert abs(s - 1.0) < 1e-3, f"softmax rows sum to {s}"
-    return w
-
+# ------------------------------------------------------------------ attention rows
 
 def block_masses(w: torch.Tensor, blocks: Sequence[Tuple[int, int]]) -> torch.Tensor:
     """[H, n_blocks] mass per frame block."""

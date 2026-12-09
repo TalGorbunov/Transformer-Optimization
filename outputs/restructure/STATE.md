@@ -52,7 +52,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R7 | green | `2c5aba9` | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
 | R8 | green | `19c6e5a` | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
 | R9 | green | `852aa3b` | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
-| R10 | **STOPPED: GPU proof outside its tolerance** | not committed (`draft/r10`) | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 at L12 / 16 / 20 / 24, but two heads of the last layer (L27 h7, h9) differ by up to 2e-2 (139 of 25,200 values). The plan's stop rule ("per-head mass differs > 2e-3") fired: reported to Tal, nothing stacked |
+| R10 | green (labelled behaviour change; GPU rule restated on the direct check, Tal's option 2) | `R10HASH` | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 of the legacy reading at L12 / 16 / 20 / 24; L27 h7, h9 differ by up to 2e-2. Direct check 345797 (same 180 rows, four readings in one forward): against the sdpa kernel's own masses, `core.attention` is within 1.3e-4 on all 50,400 deciding values and is the closer reading on 125 of 125 flagged values (median \|b - k\| 8.9e-06, median \|a - k\| 3.3e-03): the legacy float32 re-rotation was the reading that was off |
 | R11 | pending | | |
 | R12 | pending | | |
 | R13 | pending | | |
@@ -512,3 +512,40 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 - **Smoke: job 345791** `attn_ref_s0` (a100-public, 2h_2g, 01:00:00, LIMIT=1 = 9 rows) ->
   `outputs/_scratch/attention_reference_s0/`. Command line verified. Green = it runs end to end and, where a and b
   agree, k agrees with them (that is the test that the indicator call reads what it should).
+- 10:47 **Smoke 345791 GREEN** (COMPLETED 0:02:48, n312; 9 rows; no captured call carried a mask, so the kernel ran its
+  mask-free backend as in the photograph). Where a and b agree, k sits within 6.0e-05 of b on every value, so the
+  indicator call reads what it should. 11 flagged values (L27 h7: 8, h9: 3): median |a - k| 3.8e-03, median
+  |b - k| 6.8e-06, b closer on 11/11. The eager reading e is not finite at L27 h10 and h13 (two saturated heads,
+  all mass on one key in a, b and k) and is far from k at L27 h7 (0.24 against 0.196): a bf16 dot product does
+  not resolve these heads' scores. The summary now reports e's non-finite values instead of printing nan.
+- **Full check: job 345797** `attn_reference` (a100-public, 2h_2g, 01:30:00, LIMIT=20 = 180 rows, the A/B's rows) ->
+  `outputs/restructure/attention_reference/<stamp>_345797/`. Command line verified.
+
+### 2026-12-09 11:01 R10 — GREEN after the direct check (job 345797); committed
+- **Job 345797** `attn_reference` COMPLETED 0:13:13 on n306; `outputs/restructure/attention_reference/20261209_104656_345797/`
+  (`REFERENCE.md`, `reference.csv`: 180 rows x 5 layers x 28 heads x 3 groups). Code: `97225cf` (the tree before R10).
+- No captured call carried a mask, so the kernel ran its mask-free backend, as in the photograph.
+
+  | layer | max \|a - b\| | over 2e-3 | max \|a - k\| | max \|b - k\| |
+  |---|---|---|---|---|
+  | L12 | 8.2e-04 | 0 | 7.6e-04 | 9.5e-05 |
+  | L16 | 1.0e-03 | 0 | 1.1e-03 | 1.0e-04 |
+  | L20 | 1.5e-03 | 0 | 1.5e-03 | 1.3e-04 |
+  | L24 | 7.9e-04 | 0 | 7.9e-04 | 9.6e-05 |
+  | L27 | 1.8e-02 | 125 | 1.8e-02 | 1.0e-04 |
+
+  a = legacy, b = `core.attention`, k = the sdpa kernel (evid and nonevid masses, 10,080 values per layer).
+- Flagged values (a and b apart by more than 2e-3): 125, all at L27 (h7: 83, h9: 42; the A/B's 3 evid + 122 nonevid).
+  Median |a - k| 3.3e-03, median |b - k| 8.9e-06; b is the closer reading on 125 of 125.
+  **Verdict by the rule written before the run: B ACCEPTED.**
+- What it says: `core.attention` reads the kernel's attention to 1e-4 at every layer and head. The legacy reading
+  redid the rotation on float32 copies, i.e. on tensors the kernel never saw; in two heads of the last layer whose
+  scores are large, that moves up to 2 points of mass between fillers and the rest of the prompt. Old L27
+  per-head photographs of h7 / h9 carry that error; L12–L24 and every head-mean (<= 6.6e-4) do not. The share law
+  is read at L20.
+- Side observation, not used for the verdict: the eager formula (dot product in bf16) is not finite at L27 h10 and
+  h13 (saturated heads: all mass on one key in a, b and k) and is up to 0.10 from the kernel at L27. So
+  `attn_implementation="eager"` in bf16 would not be a usable reference for this layer either.
+- R10's GPU rule as restated: masses within 2e-3 of the legacy reading at L12–L24 (holds), and within 2e-3 of the
+  kernel at every layer (holds, 1.3e-4). Committed as the labelled behaviour change (hash in the table).
+- Next: R11 (draft patched with the second pass; goldens to regenerate; CPU suite and GPU A/B on the final bytes).

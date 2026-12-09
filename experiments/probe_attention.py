@@ -6,10 +6,10 @@ answer row, how much attention mass lands on the evidence frames, the non-eviden
 everything else (prompt + sink), per head x layer, as N (and k) vary; plus the per-head
 evidence-vs-non-evidence AUC (the "headscan" that found L24h20 on park data).
 
-sdpa exposes no weights, so each row is recomputed from q_proj / k_proj captures exactly as the
-model computes it (experiments/_diag_common.row_attention: rotary q.k * module.scaling + the
-injected mask row -> softmax; per-row sum == 1 asserted; Qwen2.5-VL's M-RoPE, so Qwen only). The
-PEFT adapter, if any, is loaded BEFORE the q/k hooks so trained projections are photographed.
+sdpa exposes no weights, so each row is recomputed from the tensors the sdpa kernel itself receives
+(core.attention.AttentionRows: rotary-embedded q.k * scaling + the mask the layer got -> softmax;
+per-row sum == 1 asserted), on any backbone of the registry whose decoder runs that kernel (until
+2026-12 the row was rebuilt from q_proj / k_proj hooks with Qwen2.5-VL's M-RoPE: Qwen only).
 The answer row = the position whose next token is the answer's first token: on MMReD the last
 token of the teacher-forced prefix '{ "answer": "' (probe_hahn's `final` locus, the paper's system turn:
 the D2/D3 protocol); on the MCQ video datasets the prompt's last token, where the letter comes
@@ -44,7 +44,7 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, FrozenSet, Iterator, List, Optional
+from typing import Any, Dict, FrozenSet, Iterator, List, Optional, Sequence, Tuple
 
 import numpy as np
 import torch
@@ -53,6 +53,7 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
+from core.attention import AttentionRows  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.backbones.runtime import get_layers  # noqa: E402
 from core.data import stratified_order  # noqa: E402
@@ -62,11 +63,12 @@ from core.method import dense_forward, letter_readout, make_reader, option_lette
 from core.prompt import build_messages  # noqa: E402
 from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, job_tag,  # noqa: E402
                                  load_model, new_run_dir, resolve_backbone, resolve_data, write_config)
-from experiments._diag_common import (ANSWER_PREFIX, QKCapture, answer_vocab, attention_dims, block_masses,  # noqa: E402
-                                      gold_index, margin_of, rank_auc, row_attention)
+from experiments._diag_common import (ANSWER_PREFIX, answer_vocab, block_masses, gold_index,  # noqa: E402
+                                      margin_of, rank_auc)
 
 ARMS = ("plain", "qfirst", "fenced", "gated")
 MMRED_DEFAULT_QTYPES = ("steps_in_room",)   # the D2/D3 default cell
+HeadKey = Tuple[int, int]                   # (decoder module, head)
 
 
 @dataclass(frozen=True)
@@ -190,12 +192,33 @@ def encode_item(item: PhotoItem, bspec: Any, processor: Any, layout: str, device
     return enc
 
 
+def write_masses(item: PhotoItem, rows: AttentionRows, blocks: Sequence[Tuple[int, int]], mass_writer: Any,
+                 block_writer: Optional[Any], auc_pos: Dict[HeadKey, List[float]],
+                 auc_neg: Dict[HeadKey, List[float]]) -> None:
+    """One photographed row: per layer and head, the answer row's mass on evidence frames, on the other frames and
+    on everything else -> mass.csv; the per-frame masses -> block_mass.csv (block_writer None skips it) and the
+    headscan's positive / negative lists."""
+    n_frames, k = len(item.frames), item.k
+    is_ev = np.array([t in item.evidence for t in range(n_frames)])
+    for L in rows.layers():
+        bm = block_masses(rows.weights(L), blocks).cpu().numpy()             # [heads, frames]
+        ev = bm[:, is_ev].sum(1)
+        ne = bm[:, ~is_ev].sum(1)
+        for h in range(bm.shape[0]):
+            mass_writer.writerow([item.qid, item.qtype, n_frames, k, L, h, f"{ev[h]:.6f}", f"{ne[h]:.6f}",
+                                  f"{1.0 - ev[h] - ne[h]:.6f}"])
+            if block_writer is not None:
+                for t in range(n_frames):
+                    block_writer.writerow([item.qid, item.qtype, n_frames, k, L, h, t, int(is_ev[t]),
+                                           f"{bm[h, t]:.6f}"])
+            if is_ev.any() and (~is_ev).any():
+                auc_pos[(L, h)].extend(bm[h, is_ev].tolist())
+                auc_neg[(L, h)].extend(bm[h, ~is_ev].tolist())
+
+
 def main() -> int:
     args = build_parser().parse_args()
     bspec = resolve_backbone(args)
-    if bspec.family != "qwen2.5-vl":
-        raise SystemExit("the photograph recomputes Qwen2.5-VL's M-RoPE attention rows; "
-                         "other backbones need their own row_attention")
     data = resolve_data(args)
     spec, rows_name = data.spec, data.split_name
     is_mmred = spec.name == "mmred"                 # until the specs carry the answer-row locus (restructure R11)
@@ -210,10 +233,7 @@ def main() -> int:
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
     layers = get_layers(model)
     sid = bb.special_ids(bspec, tok)
-    dims = attention_dims(model)
     reader = make_reader(rt, spec, hooks=True)
-    qk = QKCapture(layers, args.layers).install()
-    nH = dims["n_heads"]
 
     mass_f = open(out / "mass.csv", "w", newline="")
     mass_w = csv.writer(mass_f)
@@ -224,69 +244,53 @@ def main() -> int:
     smp_f = open(out / "samples.csv", "w", newline="")
     smp_w = csv.writer(smp_f)
     smp_w.writerow(["qid", "qtype", "N", "k", "gold", "seq_tokens", "margin", "pred_label", "first_token_correct"])
-    auc_pos: Dict[tuple, List[float]] = defaultdict(list)
-    auc_neg: Dict[tuple, List[float]] = defaultdict(list)
+    auc_pos: Dict[HeadKey, List[float]] = defaultdict(list)
+    auc_neg: Dict[HeadKey, List[float]] = defaultdict(list)
     totals: Dict[str, int] = defaultdict(int)
     t0 = time.time()
 
     items = mmred_items(args, data, tok, totals) if is_mmred else video_items(args, data, tok, totals)
-    for item in items:
-        NF = len(item.frames)
-        k = item.k
-        enc = encode_item(item, bspec, processor, layout, rt.device)
-        ids = enc["input_ids"][0].cpu()
-        seq = int(ids.shape[0])
-        if seq > args.max_seq_tokens:
-            totals["too_long"] += 1
-            continue
-        try:
-            blocks, fin = bb.blocks(bspec, ids, sid, layout)
-        except ValueError:
-            totals["layout_skip"] += 1
-            continue
-        if len(blocks) != NF:
-            totals["layout_skip"] += 1
-            continue
-        mask = pos = None
-        if fenced:
-            keep = [t in item.evidence for t in range(NF)] if args.arm == "gated" else None
-            mask, pos = bb.fenced_setup(bspec, model, enc, blocks, fin, keep)
-        qk.clear()
-        lg = dense_forward(reader, enc, mask=mask, position_ids=pos).logits
-        row_i = seq - 1
-        vl = np.array([float(lg[t]) for t in item.vocab_ids])
-        if item.gold_index is not None:
-            m, pred = margin_of(vl, item.gold_index)
-            smp_w.writerow([item.qid, item.qtype, NF, k, item.gold, seq, f"{m:.4f}", item.labels[pred],
-                            int(pred == item.gold_index)])
-        else:
-            smp_w.writerow([item.qid, item.qtype, NF, k, item.gold, seq, "", item.labels[int(np.argmax(vl))], ""])
-        mask_row = mask[row_i] if mask is not None else None
-        with torch.inference_mode():
-            for L in args.layers:
-                w = row_attention(qk, layers, L, row_i, mask_row, dims)      # [H, T]
-                bm = block_masses(w, blocks).cpu().numpy()                    # [H, NF]
-                is_ev = np.array([t in item.evidence for t in range(NF)])
-                ev = bm[:, is_ev].sum(1)
-                ne = bm[:, ~is_ev].sum(1)
-                for h in range(nH):
-                    mass_w.writerow([item.qid, item.qtype, NF, k, L, h, f"{ev[h]:.6f}", f"{ne[h]:.6f}",
-                                     f"{1.0 - ev[h] - ne[h]:.6f}"])
-                    if not args.no_block_csv:
-                        for t in range(NF):
-                            blk_w.writerow([item.qid, item.qtype, NF, k, L, h, t, int(is_ev[t]), f"{bm[h, t]:.6f}"])
-                    if is_ev.any() and (~is_ev).any():
-                        auc_pos[(L, h)].extend(bm[h, is_ev].tolist())
-                        auc_neg[(L, h)].extend(bm[h, ~is_ev].tolist())
-        qk.clear()
-        totals["samples"] += 1
-        mass_f.flush()
-        blk_f.flush()
-        smp_f.flush()
-        if totals["samples"] % 10 == 0:
-            print(f"  {item.qtype}: {totals['samples']} samples ({time.time() - t0:.0f}s)", flush=True)
+    rows = AttentionRows(layers, args.layers, backbone=bspec.name)   # row -1: the answer row is the last position
+    with rows:
+        for item in items:
+            NF = len(item.frames)
+            k = item.k
+            enc = encode_item(item, bspec, processor, layout, rt.device)
+            ids = enc["input_ids"][0].cpu()
+            seq = int(ids.shape[0])
+            if seq > args.max_seq_tokens:
+                totals["too_long"] += 1
+                continue
+            try:
+                blocks, fin = bb.blocks(bspec, ids, sid, layout)
+            except ValueError:
+                totals["layout_skip"] += 1
+                continue
+            if len(blocks) != NF:
+                totals["layout_skip"] += 1
+                continue
+            mask = pos = None
+            if fenced:
+                keep = [t in item.evidence for t in range(NF)] if args.arm == "gated" else None
+                mask, pos = bb.fenced_setup(bspec, model, enc, blocks, fin, keep)
+            rows.clear()
+            lg = dense_forward(reader, enc, mask=mask, position_ids=pos).logits
+            vl = np.array([float(lg[t]) for t in item.vocab_ids])
+            if item.gold_index is not None:
+                m, pred = margin_of(vl, item.gold_index)
+                smp_w.writerow([item.qid, item.qtype, NF, k, item.gold, seq, f"{m:.4f}", item.labels[pred],
+                                int(pred == item.gold_index)])
+            else:
+                smp_w.writerow([item.qid, item.qtype, NF, k, item.gold, seq, "", item.labels[int(np.argmax(vl))], ""])
+            write_masses(item, rows, blocks, mass_w, None if args.no_block_csv else blk_w, auc_pos, auc_neg)
+            rows.clear()
+            totals["samples"] += 1
+            mass_f.flush()
+            blk_f.flush()
+            smp_f.flush()
+            if totals["samples"] % 10 == 0:
+                print(f"  {item.qtype}: {totals['samples']} samples ({time.time() - t0:.0f}s)", flush=True)
 
-    qk.remove()
     reader.hooks.remove()
     mass_f.close()
     blk_f.close()

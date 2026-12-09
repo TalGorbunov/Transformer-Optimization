@@ -24,7 +24,6 @@ from core.backbones import base as bb
 from core.backbones.base import BackboneSpec, Delimiters, SpecialIds
 from core.constants import MODEL_ID
 from core.fence import frame_blocks, layout_blocks, reset_positions, slot_positions
-from core.model import special_ids as legacy_special_ids
 from core.prompt import build_messages
 
 VS_ID, VE_ID, PAD_ID, IM_END = 151652, 151653, 151655, 151645
@@ -176,7 +175,7 @@ def test_special_ids_real_tokenizer():
     spec = get_backbone(DEFAULT_BACKBONE)
     sid = bb.special_ids(spec, p.tokenizer)
     assert sid == QWEN_SID, sid
-    assert sid.legacy() == legacy_special_ids(p) == {"vision_start": VS_ID, "vision_end": VE_ID, "image_pad": PAD_ID}
+    assert sid.legacy() == {"vision_start": VS_ID, "vision_end": VE_ID, "image_pad": PAD_ID}
     try:
         bb.special_ids(replace(spec, delimiters=replace(spec.delimiters, end="<|no_such_token|>")), p.tokenizer)
         assert False, "missing token must raise"
