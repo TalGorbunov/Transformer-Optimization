@@ -12,7 +12,8 @@ What makes the runs small and repeatable:
   * the data are two synthetic roots written into a temp dir: 28 real rows of official MMReD seq_len_8 test
     (tests/golden/fixtures/, 4 rows of 7 qtypes) with 112 px noise frames (the official renders for the qtypes the
     flip probe re-renders), and a 6-question VNBench-shaped tree (2 haystacks x 3 tasks, 112 px noise frames);
-  * the text files are normalised only where they carry the temp dir, the repo path or a run-dir timestamp.
+  * the text files are normalised only where they carry the temp dir, the repo path or a run-dir timestamp, and
+    config.json's git_sha / git_dirty (the commit of the code that ran) are masked.
 
 Regenerate after an INTENDED change of behaviour: GOLDEN_UPDATE=1 python tests/test_<x>_golden.py, then read the
 git diff of tests/golden/ and say in the commit why each file moved. The goldens are floats printed to 3-6 digits by
@@ -55,6 +56,8 @@ VIDEO_DURATION = 40.0                  # s: planted margin at N = 8 is 2.5 s, so
 VIDEO_HAYSTACKS = ("hay01", "hay02")
 VIDEO_NEEDLES = {"ret_edit1": (7,), "ord_edit1": (3, 12, 21, 30), "cnt_edit1": (5, 18)}   # task -> needle starts (s)
 STAMP = re.compile(r"\d{8}_\d{6}")     # the run-dir timestamp every script puts in front of its run dir
+GIT_KEYS = ("git_sha", "git_dirty")    # config.json: the commit of the code that ran (experiments/_common.py)
+GIT_MASK = "<GIT>"
 
 
 # ------------------------------------------------------------------ synthetic data roots
@@ -193,6 +196,15 @@ def normalise(text: str, tmp_root: Path) -> str:
     return STAMP.sub("<STAMP>", text)
 
 
+def mask_git(config_text: str) -> str:
+    """config.json with the commit keys masked: they change with every commit, the run does not."""
+    config = json.loads(config_text)
+    for key in GIT_KEYS:
+        if key in config:
+            config[key] = GIT_MASK
+    return json.dumps(config, indent=1)
+
+
 def npz_digest(path: Path) -> str:
     """One line per array of an npz: name, dtype, shape and the sha256 of its bytes (a text stand-in for a golden)."""
     lines = []
@@ -214,6 +226,8 @@ def run_files(run_dir: Path, names: Sequence[str], tmp_root: Path) -> Dict[str, 
             files[name + ".digest"] = npz_digest(path)
         else:
             files[name] = normalise(path.read_text(encoding="utf-8"), tmp_root)
+    if "config.json" in files:
+        files["config.json"] = mask_git(files["config.json"])
     return files
 
 

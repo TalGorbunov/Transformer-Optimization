@@ -1,27 +1,29 @@
 {
  "dataset": "mmred",
- "backbone": "qwen2.5-vl-7b",
  "data_root": "<TMP>/mmred",
  "config": "seq_len_8",
  "protocol": null,
  "n_frames": null,
  "split": "test",
+ "backbone": "qwen2.5-vl-7b",
+ "model": null,
+ "max_pixels": 0,
  "qtypes": [
   "steps_in_room"
  ],
- "k_list": null,
  "limit": 2,
  "seed": 0,
+ "k_list": null,
  "arm": "gated",
  "layers": [
   1
  ],
- "max_pixels": 0,
  "max_seq_tokens": 60000,
  "no_block_csv": true,
- "model": null,
  "output": "<TMP>/out/photo_mmred_gated",
  "cond": "base",
  "rows": "seq_len_8_test",
- "model_id": "Qwen/Qwen2.5-VL-7B-Instruct"
+ "model_id": "Qwen/Qwen2.5-VL-7B-Instruct",
+ "git_sha": "<GIT>",
+ "git_dirty": "<GIT>"
 }

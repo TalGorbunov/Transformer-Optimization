@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Characterisation test of experiments/gate_capture.py: its main() is run end to end on CPU and config.json,
-meta.json and the arrays of capture.npz (as a digest: dtype, shape, sha256 per array) are compared byte for byte
-with tests/golden/capture/<scenario>/ (tests/_golden.py says how the runs are made small and repeatable).
+meta.json, rows.csv and the arrays of capture.npz (as a digest: dtype, shape, sha256 per array) are compared with
+tests/golden/capture/<scenario>/ (tests/_golden.py says how the runs are made small and repeatable).
 
 Scenarios: the four capture arms on the dense path (plain, qfirst, fenced_qlast, fenced_qfirst), fenced_qfirst on
 the batched path (--fast), on MMReD fixture rows and on the synthetic VNBench-shaped tree (planted N = 8).
@@ -24,7 +24,7 @@ for _path in (str(_REPO), str(_REPO / "tests")):
 import _golden  # noqa: E402
 from experiments import gate_capture  # noqa: E402
 
-RUN_FILES = ("config.json", "meta.json", "capture.npz")
+RUN_FILES = ("config.json", "meta.json", "capture.npz", "rows.csv")
 MMRED_ROWS = ("--config", "seq_len_8")
 PLANTED_ROWS = ("--protocol", "planted", "--n-frames", "8")
 

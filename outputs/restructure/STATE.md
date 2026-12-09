@@ -49,8 +49,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R4 | green | `cb88c20` | units 14/14 (344318); evaluate goldens 30/30 (344329); capture + probe goldens 2/2 on the goldens' CPU family (344564, n306) |
 | R5 | green | `7cc4a05` | units 14/14 (344331); evaluate goldens 30/30 (344330); capture + probe goldens 2/2 (344565, n306); proofs ran on `draft/r5`, byte-equal to the commit |
 | R6 | green | `21606df` | units 16/16 (344344 + 344745 + 344844); evaluate goldens 30/30 (344345); capture + probe goldens 2/2 (344566, n306); `.json` goldens compared by value; proofs on `draft/r6`, byte-equal to the commit |
-| R7 | green | (this commit) | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
-| R8 | pending | | |
+| R7 | green | `2c5aba9` | units 17/17 (344346 + 344746 + 344845); evaluate goldens 30/30 byte-equal (344347); capture + probe 2/2 (344567, n306); GPU A/B 4/4 cells IDENTICAL to legacy/v3 (344348, 344349) |
+| R8 | green | (this commit) | BEHAVIOUR CHANGE. units 17/17 incl. `test_resume` 7 kill-and-resume cases (344350 + 344813 + 344846); goldens regenerated (344814) then checked 3/3 (344815, n306); regeneration diff = 42 `config.json` (new keys only) + 6 new `rows.csv`, every other golden byte-equal; proofs on `draft/r8`, byte-equal to the commit |
 | R9 | pending | | |
 | R10 | pending | | |
 | R11 | pending | | |
@@ -339,3 +339,37 @@ passed (344567, n306), `test_method` passed (344746); the probe golden and six u
   probe 2/2 (**344567**, n306). No golden file changed.
 - GPU A/B (R3's wrapper, side B = `draft/r7`): 4/4 cells IDENTICAL on (qid, raw, pred, kept), 700 rows
   (**344348**, **344349**; table above).
+
+### 2026-12-09 04:35 R8 — units green, goldens regenerated; the check run is queued
+- Units 17/17 on `draft/r8`: **344350** (attention, backbones, common, data, data_videoqa, diag_common, diag_fit,
+  fastpath, fence, gate_model; then the wall), **344813** (`test_resume` 7 kill-and-resume cases, method, metrics,
+  mmred, model, prompt), **344846** (prompt, readout).
+- Golden regeneration **344814** (`GOLDEN_UPDATE=1`, n30x): compared with the goldens before it,
+  - 42 `config.json` (30 evaluate, 6 capture, 6 photograph) = the old keys and values + `git_sha`, `git_dirty`
+    (masked `<GIT>`) and `resume: null`; the 3 flip-probe configs are unchanged (that script writes its own);
+  - 6 new `capture/*/rows.csv`;
+  - nothing else: every `eval.csv`, `summary.csv`, `report.txt`, `capture.npz.digest`, `mass.csv`, … is
+    byte-equal. In particular the row-by-row capture store rebuilds the same arrays bit for bit.
+  (Three `meta.json` came back with another key order, equal by value; their old bytes were put back.)
+- Check run **344815** (`--exclude=n322`, after 344814) is pending on node availability; R8 commits when it passes.
+
+### 2026-12-09 04:50 R9 — drafted (`outputs/restructure/draft/r9`), proof queued
+- `core/method.py::dense_forward(reader, enc, *, mask=None, position_ids=None, capture_layers=()) -> DenseOutput`
+  (last-position logits + captured module states) is now the one masked dense forward: it drops the prompt's own
+  attention mask and restricts the sdpa backend only when a mask is given, and registers its capture hooks for
+  the call. `first_logits_dense / first_logits_fenced` (evaluate's letter readout), `gate_capture.dense_states`,
+  `probe_attention` and `probe_hahn.capture` call it; `probe_attention` and `probe_hahn` take mask + positions
+  from `bb.fenced_setup` instead of building them by hand; `gate_capture`'s batched branch is `method.scan`.
+- New test in `tests/test_method.py`: `dense_forward` equals the FenceHooks-based forward of
+  `tests/test_fastpath.py::_dense` bit for bit (logits and slot states, three layout / gate cases), equals a bare
+  `model(**enc)` without a mask, refuses a mask without hooks, and leaves no hook on the model.
+- Proof job **345060** `r9_all` (one process, `--exclude=n322`): 17 unit files + the three golden tests.
+- R8's check run **344815** is still pending: the a100 nodes of `cpu-amd` are held for higher-priority partitions.
+
+### 2026-12-09 06:55 R8 — GREEN (behaviour change, labelled)
+- Check run **344815** (n306, EPYC 7742): `test_evaluate_golden`, `test_capture_golden`, `test_probe_golden` 3/3
+  against the goldens that 344814 regenerated. With 344350 + 344813 + 344846 (units 17/17) that closes R8.
+  (344813's exit status is FAILED because of the runner crash after `test_prompt` that tooling commit `c92cbc8`
+  fixed; the files it lost ran in 344846.)
+- Copied `draft/r8` into the working tree (`diff -r` of core/ experiments/ tests/ empty) and committed.
+- Part B: B2, B3, C1, C2 are unblocked from this commit on.

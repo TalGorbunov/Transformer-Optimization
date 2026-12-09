@@ -6,13 +6,18 @@
   * select_rows: each of the four row budgets returns the rows of a frozen copy of the pre-R6 block
     (legacy/v3/experiments/evaluate.py:567-594), in the same order.
   * load_model reaches the loader through core.backbones.base at call time (the golden tests replace it there).
-  * new_run_dir / write_config: <output>/<stamp>_<tag>/config.json.
+  * new_run_dir / write_config: <output>/<stamp>_<tag>/config.json, with the git commit of the code (R8).
+  * RowWriter (R8): every row is on disk when write() returns, the bytes are those of csv.DictWriter writing all
+    rows at once, and a resumed file continues after its last complete line.
+  * open_run_dir (R8): --output makes a run dir, --resume returns the old one only if the flags are the same.
 
 Run: python tests/test_common.py
 """
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import json
 import os
 import re
@@ -30,9 +35,9 @@ from core.backbones import base as bb  # noqa: E402
 from core.backbones import get_backbone  # noqa: E402
 from core.data import DATASETS, Sample, get_dataset, stratified_order  # noqa: E402
 from experiments import _common  # noqa: E402
-from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, load_model,  # noqa: E402
-                                 new_run_dir, resolve_backbone, resolve_data, rows_of_qtype, select_rows,
-                                 write_config)
+from experiments._common import (GIT_KEYS, DataSelection, RowWriter, add_data_args, add_model_args,  # noqa: E402
+                                 add_output_args, add_row_args, git_state, load_model, new_run_dir, open_run_dir,
+                                 resolve_backbone, resolve_data, rows_of_qtype, select_rows, write_config)
 
 N_ROWS_PER_QTYPE = 9
 ANSWERS = ("0", "1", "2")
@@ -218,10 +223,100 @@ def test_run_dir_and_config() -> None:
         assert run_dir.is_dir() and run_dir.parent == Path(tmp) / "a" / "b"
         assert re.fullmatch(r"\d{8}_\d{6}_faithful_fast", run_dir.name), run_dir.name
         write_config(run_dir, {"output": Path(tmp), "limit": 3, "qtypes": None})
-        assert json.loads((run_dir / "config.json").read_text()) == {"output": tmp, "limit": 3, "qtypes": None}
+        written = json.loads((run_dir / "config.json").read_text())
+        assert written == {"output": tmp, "limit": 3, "qtypes": None, **git_state()}
         write_config(run_dir, {"limit": 4})
-        assert json.loads((run_dir / "config.json").read_text()) == {"limit": 4}, "a rewrite replaces the file"
+        assert json.loads((run_dir / "config.json").read_text()) == {"limit": 4, **git_state()}, "a rewrite replaces"
+        assert git_state(Path(tmp)) == {"git_sha": "unknown", "git_dirty": None}, "outside a checkout git cannot say"
+    state = git_state()
+    assert tuple(state) == GIT_KEYS and state["git_dirty"] in (True, False, None)
+    assert state["git_sha"] == "unknown" or re.fullmatch(r"[0-9a-f]{40}", state["git_sha"]), state
     assert _common.job_tag() == os.environ.get("SLURM_JOB_ID", "local")
+
+
+def exit_text(call: Any, *args: Any, **kwargs: Any) -> str:
+    try:
+        call(*args, **kwargs)
+    except SystemExit as exc:
+        return str(exc)
+    raise AssertionError("expected SystemExit")
+
+
+def all_at_once(records: Sequence[Dict[str, Any]]) -> bytes:
+    """The bytes the scripts wrote before R8: csv.DictWriter over all rows after the loop."""
+    text = io.StringIO(newline="")
+    writer = csv.DictWriter(text, fieldnames=list(records[0].keys()))
+    writer.writeheader()
+    writer.writerows(records)
+    return text.getvalue().encode()
+
+
+def test_row_writer() -> None:
+    records = [{"qid": "a", "correct": 1, "raw": 'x,"y"', "kept": "0 3"},
+               {"qid": "b", "correct": 0, "raw": "", "kept": ""},
+               {"qid": "c", "correct": 1, "raw": "z\\n", "kept": "5"}]
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "eval.csv"
+        writer = RowWriter(path)
+        assert path.exists() and writer.rows == [] and writer.done_qids == set()
+        writer.write(records[0])
+        assert path.read_bytes() == all_at_once(records[:1]), "a row is on disk when write() returns"
+        writer.write(records[1])
+        assert path.read_bytes() == all_at_once(records[:2])                 # the run is killed here: no close()
+        assert "--resume" in exit_text(RowWriter, path), "a fresh run never appends to an existing file"
+        with open(path, "ab") as handle:
+            handle.write(b"c,1,to")                                          # a line the kill cut short
+        resumed = RowWriter(path, resume=True)
+        assert path.read_bytes() == all_at_once(records[:2]), "the torn line is cut off"
+        assert [row["qid"] for row in resumed.rows] == ["a", "b"] and resumed.done_qids == {"a", "b"}
+        assert resumed.rows[0] == {"qid": "a", "correct": "1", "raw": 'x,"y"', "kept": "0 3"}, "rows come back as text"
+        assert "columns" in exit_text(resumed.write, {"qid": "c", "other": 1}), "other flags give other columns"
+        resumed.write(records[2])
+        resumed.close()
+        assert path.read_bytes() == all_at_once(records), "resumed file == the file of an uninterrupted run"
+
+        empty = RowWriter(Path(tmp) / "empty.csv")
+        empty.close()
+        assert (Path(tmp) / "empty.csv").read_bytes() == b"qid\r\n", "a run with no rows leaves the legacy header"
+        named = RowWriter(Path(tmp) / "rows.csv", empty_header=("qid", "n_frames"))
+        named.close()
+        assert (Path(tmp) / "rows.csv").read_bytes() == b"qid,n_frames\r\n"
+        for case, start in enumerate((None, b"", b"qid,cor")):              # resume before any row was finished
+            early = Path(tmp) / f"early_{case}.csv"
+            if start is not None:
+                early.write_bytes(start)
+            fresh = RowWriter(early, resume=True)
+            assert fresh.rows == [] and fresh.done_qids == set()
+            fresh.write(records[0])
+            fresh.close()
+            assert early.read_bytes() == all_at_once(records[:1]), start
+
+
+def output_args(argv: Sequence[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    add_output_args(parser)
+    return parser.parse_args(list(argv))
+
+
+def test_open_run_dir() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        config = {"limit": 3, "qtypes": None, "output": Path(tmp) / "out", "resume": None}
+        run_dir = open_run_dir(output_args(["--output", str(Path(tmp) / "out")]), "faithful", config)
+        assert re.fullmatch(r"\d{8}_\d{6}_faithful", run_dir.name) and run_dir.parent == Path(tmp) / "out"
+        first_config = (run_dir / "config.json").read_bytes()
+        assert json.loads(first_config)["limit"] == 3 and set(GIT_KEYS) <= set(json.loads(first_config))
+        again = output_args(["--resume", str(run_dir)])
+        resumed_config = {"limit": 3, "qtypes": None, "output": None, "resume": run_dir, "res_kwargs": {"x": 1}}
+        assert open_run_dir(again, "faithful", resumed_config) == run_dir
+        assert (run_dir / "config.json").read_bytes() == first_config, "a resumed run keeps the first config.json"
+        assert sorted(path.name for path in (Path(tmp) / "out").iterdir()) == [run_dir.name], "no second run dir"
+        message = exit_text(open_run_dir, again, "faithful", {**resumed_config, "limit": 4, "qtypes": ["a"]})
+        assert "limit: stored 3, now 4" in message and "qtypes: stored None, now ['a']" in message, message
+        assert "not both" in exit_text(open_run_dir, output_args([]), "faithful", config)
+        both = output_args(["--resume", str(run_dir), "--output", tmp])
+        assert "not both" in exit_text(open_run_dir, both, "faithful", config)
+        assert "no such directory" in exit_text(open_run_dir, output_args(["--resume", tmp + "/nope"]), "t", config)
+        assert "no config.json" in exit_text(open_run_dir, output_args(["--resume", tmp]), "t", config)
 
 
 if __name__ == "__main__":

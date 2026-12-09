@@ -49,7 +49,9 @@ Anchors (run dirs under outputs/scaleup/ and outputs/diag/; the Four Walls page,
   MMReD seq_len_8 test, two-pass oracle / --gate-npz gate_L20_seq16train.npz -> 0.63 / 0.56 overall (231593 / 231609)
 The one-time port checks against the pre-rewrite numbers (arm-a 0.533, p2 45/33/15) run only from legacy/v2.
 
-Outputs (run dir): config.json, eval.csv (one row per sample), summary.csv, report.txt.
+Outputs (run dir): config.json, eval.csv (one row per sample), summary.csv, report.txt. eval.csv is appended row by
+row (2026-12): a walltime kill loses at most the row in flight, and --resume RUN_DIR (with the run's own flags, no
+--output) keeps the rows on disk and runs the rest; the finished files equal an uninterrupted run's.
 Usage:
   python experiments/evaluate.py --config seq_len_8 --split test --arm plain --limit 20 --output outputs/_scratch/eval
   python experiments/evaluate.py --dataset vnbench --protocol planted --n-frames 64 --arm gated --fast --two-pass \
@@ -81,13 +83,16 @@ from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, LinearGate, 
                          make_reader, one_pass, option_letters, read, two_pass)
 from core.metrics import bootstrap_ci  # noqa: E402
 from core.prompt import ARMS, LAYOUTS, Arm  # noqa: E402
-from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, load_model,  # noqa: E402
-                                 new_run_dir, resolve_backbone, resolve_data, select_rows, write_config)
+from experiments._common import (DataSelection, RowWriter, add_data_args, add_model_args,  # noqa: E402
+                                 add_output_args, add_row_args, load_model, open_run_dir, resolve_backbone,
+                                 resolve_data, select_rows, write_config)
 
 PROGRESS_EVERY = 25                 # rows between two progress lines
 RAW_CSV_CHARS = 160                 # eval.csv keeps the head of the generated text
 FLAGS_ARM = "flags"                 # the name of an arm spelled out with --layout / --fence / --gate
 SUMMARY_HEADER = ("group", "n", "correct", "acc", "ci_lo", "ci_hi")
+COUNT_COLUMNS = ("seq_len", "correct", "parse_ok", "n_evid", "n_read", "gate_fp", "gate_fn", "read_fp", "read_fn",
+                 "tokens", "tokens_per_frame")   # eval.csv columns that are integers when they are not blank
 SummaryRow = Tuple[Any, ...]        # one summary.csv row, in SUMMARY_HEADER's order
 
 
@@ -170,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
                       help="regime E: only the evidence units, read at this unit (video: names the split; MMReD: "
                            "'frame' on --config)")
     unit.add_argument("--no-frames", action="store_true", help="regime T: the question alone, no image")
-    parser.add_argument("--output", type=Path, required=True)
+    add_output_args(parser.add_argument_group("run dir"))
     return parser
 
 
@@ -371,15 +376,41 @@ def record_of(sample: Sample, raw: str, pred: Optional[str], margin: str, correc
             **path_columns, "k": sample.meta.get("k", ""), "unit_eff": sample.meta.get("unit_eff", "")}
 
 
-def run_rows(args: argparse.Namespace, plan: EvalPlan, reader: Reader, samples: Sequence[Sample]) -> EvalOutcome:
-    """The row loop: verify, read, score, record."""
+def stored_records(writer: RowWriter, samples: Sequence[Sample]) -> Dict[str, Dict[str, Any]]:
+    """--resume: qid -> the row an interrupted run left in eval.csv, its counts as integers again. Exits unless the
+    rows are rows of this run, in this run's order (the loop then reproduces the uninterrupted file)."""
+    records = {}
+    for row in writer.rows:
+        records[row["qid"]] = {column: int(value) if column in COUNT_COLUMNS and value != "" else value
+                               for column, value in row.items()}
+    order = [sample.qid for sample in samples]
+    in_order = [qid for qid in order if qid in records] == [row["qid"] for row in writer.rows]
+    if len(set(order)) != len(order) or not in_order:
+        raise SystemExit(f"{writer.path}: its rows are not a prefix of this run's rows (other flags, or repeated "
+                         "qids); it cannot be resumed")
+    return records
+
+
+def run_rows(args: argparse.Namespace, plan: EvalPlan, reader: Reader, samples: Sequence[Sample],
+             writer: RowWriter) -> EvalOutcome:
+    """The row loop: verify, read, score, record. Every new record goes to `writer` at once; a row the writer
+    already holds (--resume) is taken from it, and a row that was skipped before is tried, and skipped, again."""
     spec = plan.data.spec
     outcome = EvalOutcome(records=[], used=[], preds=[], counts=Counter())
     kept_sets = load_kept_sets(args.kept_from) if args.kept_from is not None else None
+    stored = stored_records(writer, samples) if writer.rows else {}
     started = time.time()
     for index, sample in enumerate(samples):
         if not spec.verify(sample):
             outcome.counts["gold_mismatch"] += 1
+        if sample.qid in stored:
+            record = stored[sample.qid]
+            pred = record["pred"] if record["parse_ok"] else None
+            outcome.counts["parse_fail"] += pred is None
+            outcome.used.append(sample)
+            outcome.preds.append(pred)
+            outcome.records.append(record)
+            continue
         try:
             row = run_row(args, plan, reader, sample, kept_sets)
         except SkipRow as skip:
@@ -392,6 +423,7 @@ def run_rows(args: argparse.Namespace, plan: EvalPlan, reader: Reader, samples: 
         outcome.used.append(sample)
         outcome.preds.append(pred)
         outcome.records.append(record_of(sample, row.raw, pred, margin, spec.match(pred, sample), row.columns))
+        writer.write(outcome.records[-1])
         if (index + 1) % PROGRESS_EVERY == 0:
             accuracy = sum(record["correct"] for record in outcome.records) / max(1, len(outcome.records))
             print(f"  {index + 1}/{len(samples)} acc={accuracy:.3f}{row.progress} ({time.time() - started:.0f}s)",
@@ -469,14 +501,9 @@ def summarise(args: argparse.Namespace, plan: EvalPlan, outcome: EvalOutcome,
     return lines, summary
 
 
-def write_outputs(run_dir: Path, records: Sequence[Dict[str, Any]], lines: Sequence[str],
-                  summary: Sequence[SummaryRow]) -> None:
-    """report.txt, eval.csv (the first record's columns) and summary.csv."""
+def write_summaries(run_dir: Path, lines: Sequence[str], summary: Sequence[SummaryRow]) -> None:
+    """report.txt and summary.csv (eval.csv is the RowWriter's, already on disk)."""
     (run_dir / "report.txt").write_text("\n".join(lines) + "\n")
-    with open(run_dir / "eval.csv", "w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(records[0].keys()) if records else ["qid"])
-        writer.writeheader()
-        writer.writerows(records)
     with open(run_dir / "summary.csv", "w", newline="") as handle:
         csv.writer(handle).writerows(summary)
 
@@ -487,13 +514,14 @@ def main() -> int:
     args = build_parser().parse_args()
     plan = plan_of(args)
     spec = plan.data.spec
-    run_dir = new_run_dir(args.output, plan.run_tag)
     config = config_of(args, plan)
     rows = rows_of(args, plan)
     if rows.qids_missing:
         config["qids_missing"] = rows.qids_missing
     config["rows_without_evidence"] = rows.without_evidence
-    write_config(run_dir, config)
+    run_dir = open_run_dir(args, plan.run_tag, config)
+    if (run_dir / "report.txt").exists():
+        raise SystemExit(f"{run_dir} is complete (report.txt exists); nothing to resume")
     print(f"[rows] {len(rows.samples)} from {spec.name}/{plan.data.split_name} backbone={plan.backbone.name} "
           f"layout={plan.arm.layout} fence={plan.arm.fence} gate={plan.gate} regime={plan.regime or 'full'} "
           f"read={plan.read} readout={args.readout} load={getattr(spec, 'last_load', {}) or 'n/a'}", flush=True)
@@ -501,18 +529,21 @@ def main() -> int:
     runtime = load_model(plan.backbone, max_pixels=args.max_pixels)
     res_kwargs = bb.set_resolution(plan.backbone, runtime.processor, args.res)
     if res_kwargs:
+        print(f"[model] resolution mode {args.res}: {res_kwargs}", flush=True)
+    if res_kwargs and args.resume is None:               # a resumed run keeps the config its first invocation wrote
         config["res_kwargs"] = res_kwargs
         write_config(run_dir, config)
-        print(f"[model] resolution mode {args.res}: {res_kwargs}", flush=True)
     # the mask hooks: the dense fenced path, and every two-pass read whose geometry is not the plain packed one
     needs_hooks = (plan.arm.fence and not args.fast) or (args.two_pass and not plan.geometry.is_plain)
     reader = make_reader(runtime, spec, readout=args.readout, max_new=args.max_new_tokens, hooks=needs_hooks)
-    outcome = run_rows(args, plan, reader, rows.samples)
+    writer = RowWriter(run_dir / "eval.csv", resume=args.resume is not None)
+    outcome = run_rows(args, plan, reader, rows.samples, writer)
+    writer.close()
     if reader.hooks is not None:
         reader.hooks.remove()
 
     lines, summary = summarise(args, plan, outcome, rows.without_evidence)
-    write_outputs(run_dir, outcome.records, lines, summary)
+    write_summaries(run_dir, lines, summary)
     print("\n".join(lines))
     print("wrote", run_dir)
     return 0

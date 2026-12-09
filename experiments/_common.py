@@ -5,30 +5,38 @@ Before 2026-12 (restructure step R6) evaluate.py, gate_capture.py and probe_atte
 of these blocks and asked the dataset for its identity by name; the dataset's answers now live on the spec
 (core.data.base.DatasetSpec.resolve_split / skips_rows / with_frame_set). Frozen originals: legacy/v3/experiments/.
 
-  flags       add_data_args, add_model_args, add_row_args
+  flags       add_data_args, add_model_args, add_row_args, add_output_args
   resolve     resolve_data(args) -> DataSelection, resolve_backbone(args), check_qtypes
   rows        select_rows (the four row budgets of evaluate.py), rows_of_qtype, read_qids
   model       load_model
-  run dir     new_run_dir, job_tag, write_config
+  run dir     open_run_dir (a new dir, or --resume RUN_DIR after checking its config.json), new_run_dir, job_tag,
+              write_config (adds the git commit of the code), RowWriter (a csv that survives a walltime kill)
 
 Pinned by tests/test_common.py and, end to end, by the run-dir goldens (tests/test_*_golden.py).
 """
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
+import subprocess
 import time
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, TextIO
 
 from core.backbones import BACKBONES, DEFAULT_BACKBONE, BackboneSpec, get_backbone
 from core.backbones import base as bb
 from core.backbones.runtime import ModelRuntime
 from core.data import DATASETS, DEFAULT_DATASET, DatasetSpec, Sample, get_dataset, stratified_order
 
+REPO = Path(__file__).resolve().parents[1]
 RUN_STAMP_FORMAT = "%Y%m%d_%H%M%S"     # the timestamp in front of every run dir (CLAUDE.md, run conventions)
+CODE_DIRS = ("core", "experiments")    # what a run's numbers depend on: git_dirty looks at these
+GIT_TIMEOUT_SECONDS = 60               # /home is NFS: provenance must not hang a run on a loaded server
+GIT_KEYS = ("git_sha", "git_dirty")    # the keys write_config adds
+RESUME_FREE_KEYS = ("resume", "output", "res_kwargs") + GIT_KEYS   # config keys a resumed run may differ in
 
 
 @dataclass(frozen=True)
@@ -66,6 +74,13 @@ def add_model_args(parser: Any) -> None:
     parser.add_argument("--backbone", default=DEFAULT_BACKBONE, choices=sorted(BACKBONES))
     parser.add_argument("--model", default=None, help="HF id / path overriding the backbone spec's model_id")
     parser.add_argument("--max-pixels", type=int, default=0, help="processor's pixel bound per frame (0 = its default)")
+
+
+def add_output_args(parser: Any) -> None:
+    """Where the run dir goes: --output (a new timestamped dir under it) or --resume (continue an existing one)."""
+    parser.add_argument("--output", type=Path, default=None, help="a new run dir is created under this directory")
+    parser.add_argument("--resume", type=Path, default=None,
+                        help="an interrupted run's dir: its finished rows are kept, the rest are run (same flags)")
 
 
 def add_row_args(parser: Any, *, limit: int, limit_help: str) -> None:
@@ -190,6 +205,126 @@ def new_run_dir(output: Path, tag: str) -> Path:
     return run_dir
 
 
+def git_state(repo: Path = REPO) -> Dict[str, Any]:
+    """{"git_sha": the commit the code is at, "git_dirty": tracked files under core/ or experiments/ differ from
+    it}; "unknown" / None when git cannot say (not a checkout, git missing, a hung NFS)."""
+    def git(*command: str) -> "subprocess.CompletedProcess[str]":
+        return subprocess.run(("git",) + command, cwd=repo, capture_output=True, text=True,
+                              timeout=GIT_TIMEOUT_SECONDS)
+
+    try:
+        head = git("rev-parse", "HEAD")
+        if head.returncode != 0:
+            return {"git_sha": "unknown", "git_dirty": None}
+        changed = git("diff", "--quiet", "HEAD", "--", *CODE_DIRS)
+    except (OSError, subprocess.TimeoutExpired):
+        return {"git_sha": "unknown", "git_dirty": None}
+    return {"git_sha": head.stdout.strip(), "git_dirty": changed.returncode != 0}
+
+
 def write_config(run_dir: Path, config: Mapping[str, Any]) -> None:
-    """(Re)write <run_dir>/config.json; values json cannot encode (paths) are written as strings."""
-    (run_dir / "config.json").write_text(json.dumps(config, indent=1, default=str))
+    """(Re)write <run_dir>/config.json with the git commit of the code added (git_sha, git_dirty); values json
+    cannot encode (paths) are written as strings."""
+    (run_dir / "config.json").write_text(json.dumps({**config, **git_state()}, indent=1, default=str))
+
+
+def check_resume(run_dir: Path, config: Mapping[str, Any]) -> None:
+    """Exit unless `run_dir` is a run of these flags: every key of `config` (what this invocation would write) must
+    equal the stored config.json, except the keys a resumed run legitimately changes (RESUME_FREE_KEYS)."""
+    stored_path = run_dir / "config.json"
+    if not stored_path.is_file():
+        raise SystemExit(f"--resume {run_dir}: no config.json there (not a run dir of this script)")
+    stored = json.loads(stored_path.read_text())
+    now = json.loads(json.dumps(config, default=str))
+    differing = [f"{key}: stored {stored.get(key)!r}, now {value!r}" for key, value in now.items()
+                 if key not in RESUME_FREE_KEYS and stored.get(key) != value]
+    if differing:
+        raise SystemExit(f"--resume {run_dir}: the flags differ from the run's config.json:\n  "
+                         + "\n  ".join(differing))
+
+
+def open_run_dir(args: argparse.Namespace, tag: str, config: Mapping[str, Any]) -> Path:
+    """The run dir of this invocation: a new <output>/<stamp>_<tag> with its config.json written, or --resume's dir
+    after check_resume (its config.json is left as the first invocation wrote it)."""
+    if (args.output is None) == (args.resume is None):
+        raise SystemExit("give --output (a new run) or --resume RUN_DIR (continue one), not both")
+    if args.resume is None:
+        run_dir = new_run_dir(args.output, tag)
+        write_config(run_dir, config)
+        return run_dir
+    if not args.resume.is_dir():
+        raise SystemExit(f"--resume {args.resume}: no such directory")
+    check_resume(args.resume, config)
+    return args.resume
+
+
+class RowWriter:
+    """A csv written one row at a time (append, flush, fsync): a walltime kill loses at most the row in flight.
+
+        writer = RowWriter(run_dir / "eval.csv", resume=args.resume is not None)
+        if sample.qid in writer.done_qids: ...          # resume: the row is on disk, as strings, in writer.rows
+        writer.write(record)                            # the first row's keys are the header
+        writer.close()
+
+    resume=True re-opens a file an interrupted run left (a torn last line is cut off) and appends to it; the first
+    new row must have the header's columns. resume=False refuses a file that already exists. `empty_header` is the
+    header a run with no rows leaves (the file is never left empty)."""
+
+    def __init__(self, path: Path, resume: bool = False, empty_header: Sequence[str] = ("qid",)) -> None:
+        self.path = Path(path)
+        self.rows: List[Dict[str, str]] = []
+        self._columns: Optional[List[str]] = None
+        self._empty_header = list(empty_header)
+        if resume:
+            self._load()
+        elif self.path.exists():
+            raise SystemExit(f"{self.path} exists; continue that run with --resume {self.path.parent}")
+        self._handle: TextIO = open(self.path, "a", newline="")
+        self._writer: Optional[csv.DictWriter] = None
+
+    def _load(self) -> None:
+        """Read what the interrupted run wrote, after cutting a last line that has no line end (a torn write)."""
+        if not self.path.exists():
+            return
+        content = self.path.read_bytes()
+        complete = content[:content.rfind(b"\n") + 1]
+        if len(complete) != len(content):
+            os.truncate(self.path, len(complete))
+        with open(self.path, newline="") as handle:
+            reader = csv.DictReader(handle)
+            self.rows = list(reader)
+            self._columns = list(reader.fieldnames) if reader.fieldnames else None
+
+    @property
+    def done_qids(self) -> Set[str]:
+        """The qids of the rows the file held when it was re-opened."""
+        return {row["qid"] for row in self.rows}
+
+    def _durable(self) -> None:
+        self._handle.flush()
+        os.fsync(self._handle.fileno())
+
+    def _start(self, columns: List[str]) -> None:
+        """Bind the csv writer to `columns`: write them as the header of a new file, or check them against the
+        header of a resumed one."""
+        if self._columns is None:
+            self._columns = columns
+            self._writer = csv.DictWriter(self._handle, fieldnames=columns)
+            self._writer.writeheader()
+            return
+        if columns != self._columns:
+            raise SystemExit(f"{self.path}: its columns {self._columns} are not this run's {columns}; "
+                             "resume with the flags of the interrupted run")
+        self._writer = csv.DictWriter(self._handle, fieldnames=columns)
+
+    def write(self, record: Mapping[str, Any]) -> None:
+        if self._writer is None:
+            self._start(list(record.keys()))
+        self._writer.writerow(record)
+        self._durable()
+
+    def close(self) -> None:
+        if self._columns is None:                        # no row at all: leave the header of an empty run
+            self._start(self._empty_header)
+            self._durable()
+        self._handle.close()

@@ -1,0 +1,15 @@
+qid,group,qtype,gold,n_frames,evidence,tokens_per_frame
+0003625,0003625,first_app,Garden,8,0,18
+0003634,0003634,first_app,Bathroom,8,0,18
+0003841,0003841,char_at_frame,Garden,8,1,18
+0003818,0003818,char_at_frame,Bathroom,8,6,18
+0004253,0004253,n_char_at_frame,0,8,7,18
+0004273,0004273,n_char_at_frame,2,8,2,18
+0004532,0004532,who_spend,Mary,8,0 1 5 6 7,18
+0004515,0004515,who_spend,Daniel,8,1 2 3 4 5 6 7,18
+0004694,0004694,steps_in_room,5,8,3 4 5 6 7,18
+0004671,0004671,steps_in_room,1,8,1,18
+0004724,0004724,rooms_visited,3,8,0 1 2 3 4 5 6 7,18
+0004706,0004706,rooms_visited,1,8,0 1 2 3 4 5 6 7,18
+0004764,0004764,crowd_count,2,8,2 5,18
+0004778,0004778,crowd_count,0,8,,18
