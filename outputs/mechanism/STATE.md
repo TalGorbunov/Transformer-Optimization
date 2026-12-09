@@ -524,7 +524,7 @@ and report) or `inconclusive` (with the reason).
     The control member replaces a filler by the nearest unused pool frame, and on this video that frame is the same
     picture (a still passage). Not a probe error in the measured pairs; the probe stops instead of skipping the
     row. The legacy probe has the same assertion. Partial run dir `planted_N64/20261209_132938_346251` (not in the
-    fit). Fix drafted, not committed (chains are running): skip such a row on ablation pairs.
+    fit). Fix planned, not written yet: skip such a row on ablation pairs.
 - **M2, 346248 `m2_internvl` (15/15, 3:26:03).**
   - MMReD (valid: 256 tokens per frame, 20 rows per type and N, N = 8..64): **in band.** Frame-share fit, e^s per
     module 15 / 21 / 26 / 31 / 35: char_at_frame 1.11 / 2.41 / 2.49 / 1.38 / 1.24 (the 7B: 1.79 at L20), share
@@ -540,5 +540,5 @@ and report) or `inconclusive` (with the reason).
     `outputs/mechanism/m2/SHARE_LAW_vnbench.md` holds the tiled fit (labelled here as not valid).
   - The same flaw was in 346252 `m4_internvl` (N = 8 done in 1:44, N = 16 running): **cancelled at 16:22**. Its
     N = 8 run dir stays as a tiled record.
-  - Fix drafted, not committed: `--res` on both probes (through `bb.set_resolution`, as `evaluate.py`). Reruns to
+  - Fix planned, not written yet: `--res` on both probes (through `bb.set_resolution`, as `evaluate.py`). Reruns to
     submit after Tal's word: M2 VNBench and M4 InternVL at `--res lo`, M4 Qwen N = 64.
