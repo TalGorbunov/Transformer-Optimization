@@ -62,6 +62,7 @@ from .mcq import (
 Interval = Tuple[float, float]
 POOL = 256
 N_FRAMES = (8, 16, 32, 64, 128, 256)
+ROW_SKIPPING_PROTOCOLS = ("planted", "isolated", "evidence")   # their splits may hold fewer rows than the json
 
 
 def frame_dirs(frame_set: str) -> Tuple[str, str]:
@@ -425,6 +426,12 @@ class VideoMCQ(DatasetSpec):
         if m and m.group(1) in UNIT_OFFSETS:
             return "evidence", m.group(1), m.group(2)
         raise ValueError(f"bad video split name {split_name!r} (want <protocol>_N<k>_test or evidence_<unit>_test)")
+
+    def skips_rows(self, split_name: str) -> bool:
+        """planted / isolated cannot place every question's evidence at every N, and the evidence protocol has no
+        units for some rows: those splits hold fewer rows than json/<split>.json."""
+        protocol, _, _ = self.parse_split_name(split_name)
+        return protocol in ROW_SKIPPING_PROTOCOLS
 
     # ---- rows -> samples
     def rows(self, root: Path, split: str = "test") -> List[Dict[str, Any]]:

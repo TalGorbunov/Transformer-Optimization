@@ -68,6 +68,28 @@ def test_split_name():
             pass
 
 
+def test_resolve_split_and_frame_set():
+    """What the scripts' flags mean on MMReD (experiments/_common.py::resolve_data): --config names the split,
+    --n-frames is the same split by its length, and there is one frame set."""
+    spec = get_dataset("mmred")
+    assert spec.resolve_split("test", config="seq_len_8") == "seq_len_8_test"
+    assert spec.resolve_split("train", n_frames=16) == "seq_len_16_train"
+    assert spec.resolve_split("test", config="seq_len_8", unit="frame") == "seq_len_8_test"
+    for bad in (dict(config="seq_len_8", n_frames=8), dict(), dict(n_frames=7), dict(n_frames=8, protocol="planted")):
+        try:
+            spec.resolve_split("test", **bad)
+            assert False, bad
+        except ValueError:
+            pass
+    assert not spec.skips_rows("seq_len_8_test")
+    assert spec.frame_set is None and spec.with_frame_set(None) is spec
+    try:
+        spec.with_frame_set("512")
+        assert False, "MMReD has one frame set"
+    except ValueError:
+        pass
+
+
 def test_samples_mirror_rows():
     """Samples carry the row's fields, the official frame paths, evidence_frames and group=qid."""
     spec = get_dataset("mmred")

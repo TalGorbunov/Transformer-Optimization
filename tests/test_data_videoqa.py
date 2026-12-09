@@ -77,6 +77,30 @@ def test_registry():
             pass
 
 
+def test_resolve_split_skips_rows_frame_set():
+    """What the scripts' flags mean on a video dataset (experiments/_common.py::resolve_data)."""
+    h = get_dataset("herbench")
+    assert h.resolve_split("test", n_frames=8) == "uniform_N8_test", "no --protocol = the dataset's first"
+    assert h.resolve_split("test", protocol="planted", n_frames=64) == "planted_N64_test"
+    assert h.resolve_split("test", unit="clip5_d1") == "evidence_clip5_d1_test"
+    for bad in (dict(config="seq_len_8"), dict(), dict(unit="frame", n_frames=8), dict(unit="frame", protocol="planted"),
+                dict(n_frames=7), dict(unit="clip7")):
+        try:
+            h.resolve_split("test", **bad)
+            assert False, bad
+        except ValueError:
+            pass
+    names = ("uniform_N8_test", "fps_N1_test", "planted_N8_test", "isolated_N32_test", "evidence_frame_test")
+    assert [h.skips_rows(name) for name in names] == [False, False, True, True, True]
+    for name in names[:4]:                                  # the pre-R6 rule of evaluate.py, by string prefix
+        assert h.skips_rows(name) == name.startswith(("planted_", "isolated_"))
+    other = h.with_frame_set("512")
+    assert other is not h and type(other) is type(h) and other.frame_set == "512"
+    assert other.frame_dirs() == ("pool", "evidence") and other.qtypes == h.qtypes
+    assert h.frame_set == "native" and get_dataset("herbench") is h, "the registry object is never changed"
+    assert h.with_frame_set(None) is h
+
+
 def test_parse_hms_and_range():
     assert parse_hms("1:29:590") == 89.59 and parse_hms("0:10:000") == 10.0     # HD-EPIC M:SS:mmm
     assert parse_hms("00:00:43.110") == 43.11                                  # HH:MM:SS.mmm

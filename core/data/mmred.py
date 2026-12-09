@@ -35,6 +35,15 @@ class MMReD(DatasetSpec):
             raise ValueError(f"seq_len {n_frames} is not one of {SEQ_LENS}")
         return f"seq_len_{int(n_frames)}_{split}"
 
+    def resolve_split(self, split: str, *, config: Optional[str] = None, protocol: Optional[str] = None,
+                      n_frames: Optional[int] = None, unit: Optional[str] = None) -> str:
+        """MMReD's own way to name a split: --config seq_len_<N> (the generator config), not a frame count."""
+        if config is None:
+            return super().resolve_split(split, protocol=protocol, n_frames=n_frames, unit=unit)
+        if n_frames is not None:
+            raise ValueError("give --config or --n-frames, not both")
+        return f"{config}_{split}"
+
     def load(self, root: Path, split_name: str, qtypes: Optional[Sequence[str]] = None) -> List[Sample]:
         config, split = split_name.rsplit("_", 1)          # "seq_len_8_test" -> ("seq_len_8", "test")
         return [self.sample(r, Path(root)) for r in load_split(config, split, Path(root), qtypes)]

@@ -27,11 +27,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
-import os
 import sys
 import time
 from collections import defaultdict
-from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -42,79 +40,53 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from core.backbones import BACKBONES, DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.backbones.runtime import get_layers  # noqa: E402
-from core.data import DATASETS, DEFAULT_DATASET, get_dataset, stratified_order  # noqa: E402
 from core.fastpath import fenced_forward  # noqa: E402
 from core.fence import FENCED_SDPA, FenceHooks  # noqa: E402
 from core.prompt import ARMS, build_messages  # noqa: E402
+from experiments._common import (add_data_args, add_model_args, add_row_args, job_tag, load_model,  # noqa: E402
+                                 new_run_dir, resolve_backbone, resolve_data, rows_of_qtype, write_config)
 
 CAPTURE_ARMS = tuple(a for a in ARMS if ARMS[a].gate == "none")
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", default=DEFAULT_DATASET, choices=sorted(DATASETS))
-    ap.add_argument("--backbone", default=DEFAULT_BACKBONE, choices=sorted(BACKBONES))
-    ap.add_argument("--data-root", type=Path, default=None, help="default: the dataset's data/ symlink")
-    ap.add_argument("--config", default=None, help="MMReD config (seq_len_<N>); or use --n-frames")
-    ap.add_argument("--protocol", default=None, help="frame protocol for --n-frames (default: the dataset's first)")
-    ap.add_argument("--n-frames", type=int, default=None)
-    ap.add_argument("--split", default="test")
-    ap.add_argument("--qtypes", nargs="+", default=None, help="default: all of the dataset's task types")
-    ap.add_argument("--arm", choices=CAPTURE_ARMS, required=True)
-    ap.add_argument("--limit", type=int, default=50, help="rows per qtype (class-interleaved order)")
-    ap.add_argument("--hs-layers", nargs="+", type=int, default=None, help="legacy convention (1-based tuple index); default: the backbone's probe_layers")
-    ap.add_argument("--max-seq-tokens", type=int, default=60000)
-    ap.add_argument("--fast", action="store_true", help="fenced arms through the batched path (core.fastpath)")
-    ap.add_argument("--chunk-tokens", type=int, default=16000)
-    ap.add_argument("--frame-set", default=None, help="video datasets: stored frames to read (native | 512)")
-    ap.add_argument("--max-pixels", type=int, default=0, help="processor's own bound on pixels per frame (0 = its default)")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--model", default=None)
-    ap.add_argument("--output", type=Path, required=True)
-    args = ap.parse_args()
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    add_data_args(parser.add_argument_group("data"))
+    add_model_args(parser.add_argument_group("backbone"))
+    add_row_args(parser.add_argument_group("rows"), limit=50, limit_help="rows per qtype (class-interleaved order)")
+    capture = parser.add_argument_group("capture")
+    capture.add_argument("--arm", choices=CAPTURE_ARMS, required=True)
+    capture.add_argument("--hs-layers", nargs="+", type=int, default=None,
+                         help="legacy convention (1-based tuple index); default: the backbone's probe_layers")
+    capture.add_argument("--max-seq-tokens", type=int, default=60000, help="dense path: skip longer prompts")
+    capture.add_argument("--fast", action="store_true", help="fenced arms through the batched path (core.fastpath)")
+    capture.add_argument("--chunk-tokens", type=int, default=16000, help="--fast: tokens per batch of blocks")
+    capture.add_argument("--output", type=Path, required=True)
+    return parser
 
-    spec = get_dataset(args.dataset)
-    if args.frame_set is not None:
-        if not hasattr(spec, "frame_set"):
-            raise SystemExit(f"{spec.name} has one frame set; --frame-set does not apply")
-        spec.frame_set = args.frame_set
-    bspec = get_backbone(args.backbone)
-    if args.model:
-        bspec = replace(bspec, model_id=str(args.model))
-    data_root = args.data_root or Path(spec.default_root)
-    if args.qtypes:
-        unknown = sorted(set(args.qtypes) - set(spec.qtypes))
-        if unknown:
-            raise SystemExit(f"unknown qtypes for {spec.name}: {unknown}")
-    if args.config is not None:
-        if spec.name != "mmred" or args.n_frames is not None:
-            raise SystemExit("--config is MMReD-only and excludes --n-frames")
-        split_name = f"{args.config}_{args.split}"
-    elif args.n_frames is not None:
-        split_name = spec.split_name(args.protocol or spec.protocols[0], args.n_frames, args.split)
-    else:
-        raise SystemExit("one of --config (MMReD) or --n-frames [--protocol] is required")
+
+def main() -> int:
+    args = build_parser().parse_args()
+    data = resolve_data(args)
+    spec, data_root, split_name = data.spec, data.data_root, data.split_name
+    bspec = resolve_backbone(args)
     arm = ARMS[args.arm]
     layout, fenced = arm.layout, arm.fence
+    if args.fast and not fenced:
+        raise SystemExit("--fast is the batched FENCED path; choose a fenced arm")
     hs_layers = args.hs_layers or list(bspec.probe_layers)
     if not hs_layers:
         raise SystemExit(f"{bspec.name} has no probe_layers; pass --hs-layers")
-    out = args.output / f"{time.strftime('%Y%m%d_%H%M%S')}_{os.environ.get('SLURM_JOB_ID', 'local')}"
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "config.json").write_text(json.dumps({**vars(args), "split_name": split_name, "hs_layers": hs_layers,
-                                                  "model_id": bspec.model_id}, indent=1, default=str))
+    out = new_run_dir(args.output, job_tag())
+    write_config(out, {**vars(args), "split_name": split_name, "hs_layers": hs_layers, "model_id": bspec.model_id})
 
-    rt = bb.load_runtime(bspec)
+    rt = load_model(bspec, max_pixels=args.max_pixels)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
     base_model = model
     layers = get_layers(model)
     sid = bb.special_ids(bspec, tok)
-    bb.set_max_pixels(bspec, processor, args.max_pixels)
-    if args.fast and not ARMS[args.arm].fence:
-        raise SystemExit("--fast is the batched FENCED path; choose a fenced arm")
     capture_mods = [L - 1 for L in hs_layers]
     hooks = FenceHooks(layers, capture_layers=capture_mods)
     if not args.fast:
@@ -127,7 +99,7 @@ def main() -> int:
     if getattr(spec, "last_load", None):
         totals["load_skipped"] = sum(spec.last_load.get("skipped", {}).values())
     for qtype in (args.qtypes or spec.qtypes):
-        rows = stratified_order([s for s in all_samples if s.qtype == qtype], args.seed, key=spec.stratify_key)[: args.limit]
+        rows = rows_of_qtype(all_samples, spec, qtype, args.seed, args.limit)
         n_done = 0
         for s in rows:
             if not spec.verify(s):
@@ -204,7 +176,7 @@ def main() -> int:
                         frame=np.array(fidx), is_evid=np.array(lab), gold=np.array(golds), layers=np.array(hs_layers))
     meta = {"arm": args.arm, "layout": layout, "fenced": fenced, "dataset": spec.name, "backbone": bspec.name,
             "split_name": split_name, "config": args.config, "protocol": args.protocol, "n_frames": args.n_frames,
-            "split": args.split, "hs_layers": hs_layers, "frame_set": getattr(spec, "frame_set", None),
+            "split": args.split, "hs_layers": hs_layers, "frame_set": spec.frame_set,
             "max_pixels": args.max_pixels, "path": "fast" if args.fast else "dense", "frames": len(X), "pos_rate": float(np.mean(lab)) if lab else None,
             **totals}
     (out / "meta.json").write_text(json.dumps(meta, indent=1))

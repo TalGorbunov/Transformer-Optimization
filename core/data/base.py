@@ -16,6 +16,7 @@ Contract pinned by tests/test_data.py on the MMReD adapter (core/data/mmred.py).
 """
 from __future__ import annotations
 
+import copy
 import random
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field, replace
@@ -52,11 +53,44 @@ class DatasetSpec(ABC):
     has_train: bool = False
     supports_counterfactual: bool = False  # probe_hahn re-renders edited frames: MMReD only
     system_prompt: str = ""
+    frame_set: Optional[str] = None        # which stored frames the loader reads; None = the dataset has one set
 
     # ---- splits + loading
     @abstractmethod
     def split_name(self, protocol: str, n_frames: int, split: str) -> str:
         """The on-disk split for (protocol, N, split): json/<name>.json + its frame dirs."""
+
+    def resolve_split(self, split: str, *, config: Optional[str] = None, protocol: Optional[str] = None,
+                      n_frames: Optional[int] = None, unit: Optional[str] = None) -> str:
+        """The split name behind a command line (--config | --protocol/--n-frames | --unit, plus --split).
+        Default (every dataset whose N is realised by a frame protocol): --unit names the evidence split when the
+        dataset stores evidence units, otherwise --n-frames [--protocol] does. ValueError says what is missing."""
+        if unit is not None and "evidence" in self.protocols:
+            if config is not None or n_frames is not None or protocol is not None:
+                raise ValueError("--unit on a video dataset names the split itself; "
+                                 "drop --config/--protocol/--n-frames")
+            return self.split_name("evidence", unit, split)
+        if config is not None:
+            raise ValueError("--config is MMReD's config name; other datasets take --protocol/--n-frames")
+        if n_frames is None:
+            raise ValueError("one of --config (MMReD) or --n-frames [--protocol] is required")
+        return self.split_name(protocol or self.protocols[0], n_frames, split)
+
+    def skips_rows(self, split_name: str) -> bool:
+        """True when loading this split may leave out rows of the source file by design (a frame protocol that
+        cannot build every row at this N), so a qids file may name rows that are absent. Default: never."""
+        return False
+
+    def with_frame_set(self, frame_set: Optional[str]) -> "DatasetSpec":
+        """This spec reading another stored frame set: a copy, so the registry's object is never changed.
+        None returns the spec itself; a dataset with one frame set refuses."""
+        if frame_set is None:
+            return self
+        if self.frame_set is None:
+            raise ValueError(f"{self.name} has one frame set; --frame-set does not apply")
+        other = copy.copy(self)
+        other.frame_set = frame_set
+        return other
 
     @abstractmethod
     def load(self, root: Path, split_name: str, qtypes: Optional[Sequence[str]] = None) -> List[Sample]:

@@ -1,7 +1,9 @@
 """Shared pieces of the characterisation ("golden") tests: tests/test_evaluate_golden.py, test_capture_golden.py,
 test_probe_golden.py. Each test runs a script's own main() end to end on CPU and compares every file of the run dir,
-byte for byte, with the copy stored under tests/golden/<test>/<scenario>/. They pin what the scripts WRITE, so a
-refactor is proven by "goldens unchanged" instead of by reading the diff (outputs/restructure/CAMPAIGN_BRIEF.md, R2).
+byte for byte, with the copy stored under tests/golden/<test>/<scenario>/ (a .json file: equal as parsed JSON, so
+the order of an object's keys is free — restructure step R6 regrouped the command-line flags that config.json lists).
+They pin what the scripts WRITE, so a refactor is proven by "goldens unchanged" instead of by reading the diff
+(outputs/restructure/CAMPAIGN_BRIEF.md, R2).
 
 What makes the runs small and repeatable:
   * the backbone is the tiny randomly initialised Qwen2.5-VL of tests/test_fastpath.py::_tiny (3 layers, hidden 64,
@@ -42,7 +44,6 @@ for _path in (str(_REPO), str(_REPO / "tests")):
 
 from core.backbones import base as bb  # noqa: E402
 from core.constants import MODEL_ID  # noqa: E402
-from core.data import DATASETS  # noqa: E402
 from core.data.videoqa import POOL, UNITS_DIR, evidence_times, plan_units, pool_times  # noqa: E402
 
 GOLDEN_DIR = _REPO / "tests" / "golden"
@@ -146,8 +147,7 @@ def tiny_model() -> Optional[Any]:
 @contextlib.contextmanager
 def tiny_backbone(model: Any) -> Iterator[None]:
     """While active, core.backbones.base.load_runtime returns `model` behind a FRESH processor (the scripts set
-    resolution knobs on the processor they are given), and torch runs on one thread. The dataset specs' frame_set,
-    which the scripts set on the registry's own objects, is restored on exit."""
+    resolution knobs on the processor they are given), and torch runs on one thread."""
     from transformers import AutoProcessor
 
     def load_runtime(spec: Any, **_kwargs: Any) -> Any:
@@ -156,7 +156,6 @@ def tiny_backbone(model: Any) -> Iterator[None]:
 
     original = bb.load_runtime
     threads = torch.get_num_threads()
-    frame_sets = {name: spec.frame_set for name, spec in DATASETS.items() if hasattr(spec, "frame_set")}
     bb.load_runtime = load_runtime
     torch.set_num_threads(1)
     try:
@@ -164,8 +163,6 @@ def tiny_backbone(model: Any) -> Iterator[None]:
     finally:
         bb.load_runtime = original
         torch.set_num_threads(threads)
-        for name, frame_set in frame_sets.items():
-            DATASETS[name].frame_set = frame_set
 
 
 def run_script(main: Callable[[], int], argv: Sequence[str]) -> None:
@@ -220,8 +217,15 @@ def run_files(run_dir: Path, names: Sequence[str], tmp_root: Path) -> Dict[str, 
     return files
 
 
+def same_content(name: str, produced: str, golden: str) -> bool:
+    """Byte equality, except for a .json file: its parsed value (key order is not content; list order is)."""
+    if name.endswith(".json"):
+        return json.loads(produced) == json.loads(golden)
+    return produced == golden
+
+
 def check_golden(test: str, scenario: str, files: Dict[str, str]) -> None:
-    """Compare `files` with tests/golden/<test>/<scenario>/ byte for byte (GOLDEN_UPDATE=1 writes them instead).
+    """Compare `files` with tests/golden/<test>/<scenario>/ (same_content; GOLDEN_UPDATE=1 writes them instead).
     A mismatch raises with the head of the unified diff; a missing or extra golden file is a mismatch too."""
     golden = GOLDEN_DIR / test / scenario
     if UPDATE:
@@ -238,7 +242,7 @@ def check_golden(test: str, scenario: str, files: Dict[str, str]) -> None:
     assert stored == set(files), f"{test}/{scenario}: golden files {sorted(stored)} != produced {sorted(files)}"
     for name, text in sorted(files.items()):
         want = (golden / name).read_text(encoding="utf-8")
-        if text != want:
+        if not same_content(name, text, want):
             diff = list(difflib.unified_diff(want.splitlines(), text.splitlines(), "golden", "produced", lineterm="", n=1))
             raise AssertionError(f"{test}/{scenario}/{name} differs from its golden:\n" + "\n".join(diff[:40]))
     print(f"  [golden ok] {test}/{scenario}: {len(files)} files")

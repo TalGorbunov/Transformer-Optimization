@@ -47,8 +47,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R2 | green | `9e4e19b` | goldens (30 evaluate + 6 capture + 9 probe scenarios) byte-equal in two check runs on two nodes (jobs 344193 n308, 344194 n312: 3/3 each); baseline suite 13/13 (job 344090) |
 | R3 | green | `382ec4e` | legacy/v3 vs root, one GPU: 4/4 cells IDENTICAL on (qid, raw, pred, kept) (jobs 344050, 344316, a100 n309); side A inside every stored interval |
 | R4 | green | `cb88c20` | units 14/14 (344318); evaluate goldens 30/30 (344329); capture + probe goldens 2/2 on the goldens' CPU family (344564, n306) |
-| R5 | green | (this commit) | units 14/14 (344331); evaluate goldens 30/30 (344330); capture + probe goldens 2/2 (344565, n306); proofs ran on `draft/r5`, byte-equal to the commit |
-| R6 | pending | | |
+| R5 | green | `7cc4a05` | units 14/14 (344331); evaluate goldens 30/30 (344330); capture + probe goldens 2/2 (344565, n306); proofs ran on `draft/r5`, byte-equal to the commit |
+| R6 | green | (this commit) | units 16/16 (344344 + 344745 + 344844); evaluate goldens 30/30 (344345); capture + probe goldens 2/2 (344566, n306); `.json` goldens compared by value; proofs on `draft/r6`, byte-equal to the commit |
 | R7 | pending | | |
 | R8 | pending | | |
 | R9 | pending | | |
@@ -308,3 +308,25 @@ exit), `RowWriter`, `git_state`, `open_run_dir` cases in `tests/test_common.py`.
 - `outputs/restructure/draft/r5/{core,experiments,tests}` copied into the working tree; `diff -r` against the
   draft: empty. Units: job **344331** 14/14 (per-file mode). Goldens: evaluate 30/30 (job **344330**, n322),
   capture + probe 2/2 (job **344565**, n306).
+
+### 2026-12-09 03:26 R7 — GPU A/B done: 4/4 cells IDENTICAL (legacy/v3 vs `draft/r7`, a100 n307)
+| cell | rows | A vs B (qid, raw, pred, kept) | accuracy A = B | job |
+|---|---|---|---|---|
+| `mmred_plain` | 200 | IDENTICAL | 0.435 | 344348 |
+| `mmred_gated` | 200 | IDENTICAL | 0.535 | 344348 |
+| `vnbench_oracle` | 150 | IDENTICAL | 0.853 | 344349 |
+| `vnbench_gated` | 150 | IDENTICAL | 0.853 | 344349 |
+Run dirs `outputs/restructure/parity/20261209_011918_344348/`, `…/20261209_011917_344349/`. Side B also carries
+R5 and R6 (the draft is stacked on them). CPU side of R7 so far: evaluate goldens 30/30 (344347), capture golden
+passed (344567, n306), `test_method` passed (344746); the probe golden and six unit files are still running.
+
+### 2026-12-09 04:25 R6 — GREEN
+- `draft/r6` copied into the working tree; `diff -r` of `core/ experiments/ tests/` against the draft: empty.
+- Units, one-process mode, 16 files, all passed, over three jobs because of the runner's two defects (now fixed):
+  **344344** (attention, backbones, data, data_videoqa, diag_common, diag_fit, fastpath, fence, gate_model, metrics,
+  mmred; then the 2 h wall), **344745** (model, prompt; then the runner's namespace crash), **344844** (prompt,
+  readout, common).
+- Goldens: evaluate 30/30 (**344345**, n322), capture + probe 2/2 (**344566**, n306). No golden file changed;
+  `config.json` / `meta.json` / `auc.json` are compared as parsed JSON.
+- Runner check: with the isolation fix a test file costs seconds after the first import (344813: `test_method`
+  12 s, `test_model` 11 s); the per-file reference **344331** and the one-process jobs agree on every file both ran.

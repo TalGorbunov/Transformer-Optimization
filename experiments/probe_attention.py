@@ -40,11 +40,10 @@ import argparse
 import contextlib
 import csv
 import json
-import os
 import sys
 import time
 from collections import defaultdict
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, FrozenSet, Iterator, List, Optional
 
@@ -56,18 +55,18 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from core.backbones import BACKBONES, DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.backbones.runtime import get_layers, get_rope_index_fn  # noqa: E402
-from core.data import DATASETS, get_dataset, stratified_order  # noqa: E402
-from core.data.base import DatasetSpec  # noqa: E402
+from core.data import stratified_order  # noqa: E402
 from core.fence import FENCED_SDPA, FenceHooks, build_block_mask, hide_cols_for, reset_positions  # noqa: E402
 from core.mmred import NUMERIC_QTYPES, evidence_frames, frames, load_split, recompute_answer, states  # noqa: E402
 from core.mmred import stratified_order as mmred_stratified_order  # noqa: E402
+from core.method import letter_readout, option_letters  # noqa: E402
 from core.prompt import build_messages  # noqa: E402
+from experiments._common import (DataSelection, add_data_args, add_model_args, add_row_args, job_tag,  # noqa: E402
+                                 load_model, new_run_dir, resolve_backbone, resolve_data, write_config)
 from experiments._diag_common import (ANSWER_PREFIX, QKCapture, answer_vocab, attention_dims, block_masses,  # noqa: E402
                                       gold_index, margin_of, rank_auc, row_attention)
-from core.method import letter_readout, option_letters  # noqa: E402
 
 ARMS = ("plain", "qfirst", "fenced", "gated")
 MMRED_DEFAULT_QTYPES = ("steps_in_room",)   # the D2/D3 default cell
@@ -96,38 +95,31 @@ class PhotoItem:
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    rows = ap.add_argument_group("rows")
-    rows.add_argument("--dataset", default="mmred", choices=sorted(DATASETS))
-    rows.add_argument("--backbone", default=DEFAULT_BACKBONE, choices=sorted(BACKBONES))
-    rows.add_argument("--data-root", type=Path, default=None, help="default: the dataset's data/ symlink")
-    rows.add_argument("--config", default=None, help="MMReD config (seq_len_<N>); video takes --protocol/--n-frames")
-    rows.add_argument("--protocol", default=None, help="video: frame protocol (planted | uniform | isolated)")
-    rows.add_argument("--n-frames", type=int, default=None, help="video: N")
-    rows.add_argument("--split", default="test")
-    rows.add_argument("--qtypes", nargs="+", default=None, help="default: steps_in_room on MMReD, every task on video")
+    add_data_args(ap.add_argument_group("data"), frame_set=False)
+    add_model_args(ap.add_argument_group("backbone"))
+    rows = ap.add_argument_group("rows (--qtypes default: steps_in_room on MMReD, every task on video)")
+    add_row_args(rows, limit=30, limit_help="rows per stratum (or per qtype when no --k-list)")
     rows.add_argument("--k-list", nargs="*", type=int, default=None,
                       help="strata filled with --limit rows each (MMReD count qtypes: the gold; video: needle count)")
-    rows.add_argument("--limit", type=int, default=30, help="rows per stratum (or per qtype when no --k-list)")
-    rows.add_argument("--seed", type=int, default=0)
     photo = ap.add_argument_group("photograph")
     photo.add_argument("--arm", choices=ARMS, required=True)
     photo.add_argument("--layers", nargs="+", type=int, default=[12, 16, 20, 24, 27],
                        help="decoder module indices (0-based)")
-    photo.add_argument("--max-pixels", type=int, default=0, help="processor's pixel bound per frame (0 = its default)")
     photo.add_argument("--max-seq-tokens", type=int, default=60000)
     photo.add_argument("--no-block-csv", action="store_true", help="skip block_mass.csv (large at N=128)")
-    photo.add_argument("--model", default=None, help="HF id / path overriding the backbone spec's model_id")
     photo.add_argument("--output", type=Path, required=True)
     return ap
 
 
-def mmred_items(args: argparse.Namespace, spec: DatasetSpec, data_root: Path, tokenizer: Any,
+def mmred_items(args: argparse.Namespace, data: DataSelection, tokenizer: Any,
                 totals: Dict[str, int]) -> Iterator[PhotoItem]:
     """The D2/D3 rows: per qtype, the class-interleaved order, gold recomputed from the states (mismatches
     skipped), --k-list = gold strata on count qtypes, the paper's system turn, the teacher-forced JSON prefix."""
     prefix_ids = list(tokenizer(ANSWER_PREFIX, add_special_tokens=False).input_ids)
+    spec, data_root = data.spec, data.data_root
+    config, split = data.split_name.rsplit("_", 1)             # "seq_len_8_test" -> ("seq_len_8", "test")
     for qtype in args.qtypes:
-        rows = mmred_stratified_order(load_split(args.config, args.split, data_root, [qtype]), args.seed)
+        rows = mmred_stratified_order(load_split(config, split, data_root, [qtype]), args.seed)
         labels, vocab_ids = answer_vocab(qtype, tokenizer)
         need: Optional[Dict[int, int]] = None
         if args.k_list and qtype in NUMERIC_QTYPES:
@@ -157,12 +149,12 @@ def mmred_items(args: argparse.Namespace, spec: DatasetSpec, data_root: Path, to
         totals[f"samples_{qtype}"] = n_done
 
 
-def video_items(args: argparse.Namespace, spec: DatasetSpec, data_root: Path, tokenizer: Any,
+def video_items(args: argparse.Namespace, data: DataSelection, tokenizer: Any,
                 totals: Dict[str, int]) -> Iterator[PhotoItem]:
     """The video rows: per qtype, the spec's stratified order, the protocol's evidence labels (rows without
     them skipped), --k-list = needle-count strata; the official MCQ prompt, the letters as answer vocabulary."""
-    split_name = spec.split_name(args.protocol or spec.protocols[0], args.n_frames, args.split)
-    samples = spec.load(data_root, split_name, args.qtypes)
+    spec = data.spec
+    samples = spec.load(data.data_root, data.split_name, args.qtypes)
     ids_by_letter = letter_readout(tokenizer).ids_by_letter
     for qtype in args.qtypes:
         rows = stratified_order([s for s in samples if s.qtype == qtype], args.seed, key=spec.stratify_key)
@@ -203,37 +195,25 @@ def encode_item(item: PhotoItem, bspec: Any, processor: Any, layout: str, device
 
 def main() -> int:
     args = build_parser().parse_args()
-    spec = get_dataset(args.dataset)
-    bspec = get_backbone(args.backbone)
-    if args.model:
-        bspec = replace(bspec, model_id=str(args.model))
+    bspec = resolve_backbone(args)
     if bspec.family != "qwen2.5-vl":
         raise SystemExit("the photograph recomputes Qwen2.5-VL's M-RoPE attention rows; "
                          "other backbones need their own row_attention")
-    if spec.name == "mmred" and args.config is None:
-        raise SystemExit("MMReD rows need --config seq_len_<N>")
-    if spec.name != "mmred" and args.n_frames is None:
-        raise SystemExit(f"{spec.name} rows need --n-frames [--protocol]")
-    args.qtypes = args.qtypes or (list(MMRED_DEFAULT_QTYPES) if spec.name == "mmred" else list(spec.qtypes))
-    unknown = sorted(set(args.qtypes) - set(spec.qtypes))
-    if unknown:
-        raise SystemExit(f"unknown qtypes for {spec.name}: {unknown}")
-    data_root = args.data_root or Path(spec.default_root)
-    rows_name = f"{args.config}_{args.split}" if spec.name == "mmred" else \
-        spec.split_name(args.protocol or spec.protocols[0], args.n_frames, args.split)
-    out = args.output / f"{time.strftime('%Y%m%d_%H%M%S')}_{os.environ.get('SLURM_JOB_ID', 'local')}"
-    out.mkdir(parents=True, exist_ok=True)
-    (out / "config.json").write_text(json.dumps({**vars(args), "cond": "base", "rows": rows_name, "backbone": bspec.name,
-                                                 "model_id": bspec.model_id}, indent=1, default=str))
+    data = resolve_data(args)
+    spec, rows_name = data.spec, data.split_name
+    is_mmred = spec.name == "mmred"                 # until the specs carry the answer-row locus (restructure R11)
+    args.qtypes = args.qtypes or (list(MMRED_DEFAULT_QTYPES) if is_mmred else list(spec.qtypes))
+    out = new_run_dir(args.output, job_tag())
+    write_config(out, {**vars(args), "cond": "base", "rows": rows_name, "backbone": bspec.name,
+                       "model_id": bspec.model_id})
     layout = "paper" if args.arm == "plain" else "question-first"
     fenced = args.arm in ("fenced", "gated")
 
-    rt = bb.load_runtime(bspec)
+    rt = load_model(bspec, max_pixels=args.max_pixels)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
     layers = get_layers(model)
     rope_fn = get_rope_index_fn(model)
     sid = bb.special_ids(bspec, tok)
-    bb.set_max_pixels(bspec, processor, args.max_pixels)
     dims = attention_dims(model)
     hooks = FenceHooks(layers).install()
     qk = QKCapture(layers, args.layers).install()
@@ -253,10 +233,7 @@ def main() -> int:
     totals: Dict[str, int] = defaultdict(int)
     t0 = time.time()
 
-    if spec.name == "mmred":
-        items = mmred_items(args, spec, data_root, tok, totals)
-    else:
-        items = video_items(args, spec, data_root, tok, totals)
+    items = mmred_items(args, data, tok, totals) if is_mmred else video_items(args, data, tok, totals)
     for item in items:
         NF = len(item.frames)
         k = item.k

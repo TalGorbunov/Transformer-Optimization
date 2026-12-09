@@ -59,7 +59,6 @@ from __future__ import annotations
 
 import argparse
 import csv
-import json
 import sys
 import time
 from dataclasses import replace
@@ -72,10 +71,8 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from core.backbones import BACKBONES, DEFAULT_BACKBONE, get_backbone  # noqa: E402
 from core.backbones import base as bb  # noqa: E402
 from core.backbones.runtime import get_layers  # noqa: E402
-from core.data import DATASETS, DEFAULT_DATASET, get_dataset, stratified_order  # noqa: E402
 from core.data.videoqa import UNIT_OFFSETS  # noqa: E402
 from core.fastpath import fenced_forward  # noqa: E402
 from core.fence import FenceHooks, greedy_decode  # noqa: E402
@@ -84,20 +81,16 @@ from core.method import (CAPTION_MODES, MASK_MODES, POSITION_MODES, ReadGeometry
                          load_gate, load_kept_sets, merge_kept_runs, option_letters, two_pass_read)
 from core.metrics import bootstrap_ci  # noqa: E402
 from core.prompt import ARMS, LAYOUTS, build_messages  # noqa: E402
+from experiments._common import (add_data_args, add_model_args, add_row_args, load_model, new_run_dir,  # noqa: E402
+                                 resolve_backbone, resolve_data, select_rows, write_config)
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dataset", default=DEFAULT_DATASET, choices=sorted(DATASETS))
-    ap.add_argument("--backbone", default=DEFAULT_BACKBONE, choices=sorted(BACKBONES))
-    ap.add_argument("--data-root", type=Path, default=None, help="default: the dataset's data/ symlink")
-    ap.add_argument("--config", default=None, help="MMReD config (seq_len_<N>); or use --n-frames")
-    ap.add_argument("--protocol", default=None, help="frame protocol for --n-frames (default: the dataset's first)")
-    ap.add_argument("--n-frames", type=int, default=None, help="N; with --protocol names the split via the dataset spec")
-    ap.add_argument("--split", default="test")
-    ap.add_argument("--qtypes", nargs="+", default=None, help="default: all of the dataset's task types")
+    add_data_args(ap)
+    add_model_args(ap)
+    add_row_args(ap, limit=0, limit_help="rows after stratified_order (class-interleaved); 0 = all")
     ap.add_argument("--qids-file", type=Path, default=None, help="one qid per line; pins the rows and their order")
-    ap.add_argument("--limit", type=int, default=0, help="rows after stratified_order (class-interleaved)")
     ap.add_argument("--limit-per-qtype", type=int, default=0, help="rows per qtype in JSON order (legacy semantics)")
     ap.add_argument("--per-qtype", type=int, default=0, help="rows per qtype after a per-qtype stratified_order (the S1-S3 row budget)")
     ap.add_argument("--arm", choices=sorted(ARMS), default=None, help="(layout, fence, gate) triple; replaces the three flags")
@@ -130,51 +123,23 @@ def main() -> int:
     ap.add_argument("--fast", action="store_true", help="fenced arms through the batched path (core.fastpath): no mask, "
                     "per-frame encoding, the read sees prefix + kept blocks only")
     ap.add_argument("--chunk-tokens", type=int, default=16000, help="--fast: tokens per batch of blocks")
-    ap.add_argument("--frame-set", default=None, help="video datasets: stored frames to read (native | 512); default = the spec's")
-    ap.add_argument("--max-pixels", type=int, default=0, help="processor's own bound on pixels per frame (0 = its default)")
     ap.add_argument("--res", choices=("lo", "hi"), default=None, help="UNIT baseline: the backbone's named resolution mode (replaces --max-pixels)")
     ap.add_argument("--unit", choices=sorted(UNIT_OFFSETS), default=None,
                     help="UNIT baseline, regime E: only the evidence units, read at this unit (video: names the split; MMReD: 'frame' on --config)")
     ap.add_argument("--no-frames", action="store_true", help="UNIT baseline, regime T: the question alone, no image")
-    ap.add_argument("--seed", type=int, default=0)
-    ap.add_argument("--model", default=None, help="HF id / path overriding the backbone spec's model_id")
     ap.add_argument("--output", type=Path, required=True)
     args = ap.parse_args()
 
     # ---- dataset + backbone
-    spec = get_dataset(args.dataset)
-    if args.frame_set is not None:
-        if not hasattr(spec, "frame_set"):
-            raise SystemExit(f"{spec.name} has one frame set; --frame-set does not apply")
-        spec.frame_set = args.frame_set
-    bspec = get_backbone(args.backbone)
-    if args.model:
-        bspec = replace(bspec, model_id=str(args.model))
-    data_root = args.data_root or Path(spec.default_root)
-    if args.qtypes:
-        unknown = sorted(set(args.qtypes) - set(spec.qtypes))
-        if unknown:
-            raise SystemExit(f"unknown qtypes for {spec.name}: {unknown}; known: {list(spec.qtypes)}")
+    data = resolve_data(args, unit=args.unit)
+    spec, data_root, split_name = data.spec, data.data_root, data.split_name
+    bspec = resolve_backbone(args)
     if args.no_frames and (args.unit is not None or args.fast or args.fence or args.gate not in (None, "none")):
         raise SystemExit("--no-frames is the unfenced text-only regime; no --unit/--fast/--fence/--gate")
     if args.unit is not None and (args.fast or args.fence or args.gate not in (None, "none")):
         raise SystemExit("--unit is the unfenced evidence-only regime; no --fast/--fence/--gate")
     if args.res and args.max_pixels:
         raise SystemExit("give --res or --max-pixels, not both")
-    if args.unit is not None and "evidence" in spec.protocols:
-        if args.config is not None or args.n_frames is not None or args.protocol is not None:
-            raise SystemExit("--unit on a video dataset names the split itself; drop --config/--protocol/--n-frames")
-        split_name = spec.split_name("evidence", args.unit, args.split)
-    elif args.config is not None:
-        if spec.name != "mmred":
-            raise SystemExit("--config is MMReD's config name; other datasets take --protocol/--n-frames")
-        if args.n_frames is not None:
-            raise SystemExit("give --config or --n-frames, not both")
-        split_name = f"{args.config}_{args.split}"
-    elif args.n_frames is not None:
-        split_name = spec.split_name(args.protocol or spec.protocols[0], args.n_frames, args.split)
-    else:
-        raise SystemExit("one of --config (MMReD) or --n-frames [--protocol] is required")
 
     # ---- resolve the eval contract
     if args.arm is not None:
@@ -208,45 +173,23 @@ def main() -> int:
     read = f"two-pass{geometry.tag or '/packed'}" if args.two_pass else "one-pass"
     kept_tag = "_kept-from" if args.kept_from is not None else ""
     twopass_tag = ("_twopass" + geometry.tag + ("_merged" if args.merge_kept_runs else "") + kept_tag) if args.two_pass else ""
-    run_dir = args.output / (f"{time.strftime('%Y%m%d_%H%M%S')}_faithful{'_fast' if args.fast else ''}"
-                             f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
-                             f"{'_' + regime if regime else ''}{'_res' + args.res if args.res else ''}"
-                             f"{twopass_tag}{'_letters' if args.readout == 'letters' else ''}")
-    run_dir.mkdir(parents=True, exist_ok=True)
-    cfg = {**vars(args), "frame_set": getattr(spec, "frame_set", None), "dataset": spec.name, "backbone": bspec.name, "model_id": bspec.model_id, "split_name": split_name,
+    run_dir = new_run_dir(args.output, f"faithful{'_fast' if args.fast else ''}"
+                                       f"{'_mp' + str(args.max_pixels) if args.max_pixels else ''}"
+                                       f"{'_' + regime if regime else ''}{'_res' + args.res if args.res else ''}"
+                                       f"{twopass_tag}{'_letters' if args.readout == 'letters' else ''}")
+    cfg = {**vars(args), "frame_set": spec.frame_set, "dataset": spec.name, "backbone": bspec.name, "model_id": bspec.model_id, "split_name": split_name,
            "data_root": str(data_root), "layout": layout, "fence": fence, "gate": gate, "regime": regime or "full",
            "read": read}
 
     # ---- rows
     samples = spec.load(data_root, split_name, args.qtypes)
-    if args.qids_file is not None:
-        want = [ln.strip() for ln in args.qids_file.read_text().splitlines() if ln.strip() and not ln.startswith("#")]
-        by = {s.qid: s for s in samples}
-        missing = [q for q in want if q not in by]
-        strict = args.unit is None and not split_name.startswith(("planted_", "isolated_"))
-        if missing and strict:
-            raise SystemExit(f"{len(missing)} qids not in {split_name}: {missing[:5]}")
-        if missing:   # evidence protocol: rows without units; planted / isolated: rows the protocol cannot build at this N
-            print(f"[rows] {len(missing)} qids of {args.qids_file} are not in {split_name} (skipped)", flush=True)
-            cfg["qids_missing"] = len(missing)
-        samples = [by[q] for q in want if q in by]
-    elif args.limit_per_qtype:
-        seen: Dict[str, int] = {}
-        keep_rows = []
-        for s in samples:                                # file order: the legacy eval_frozen semantics
-            if seen.get(s.qtype, 0) < args.limit_per_qtype:
-                keep_rows.append(s)
-                seen[s.qtype] = seen.get(s.qtype, 0) + 1
-        samples = keep_rows
-    elif args.per_qtype:
-        keep_rows = []
-        for qt in (args.qtypes or spec.qtypes):
-            keep_rows += stratified_order([s for s in samples if s.qtype == qt], args.seed, key=spec.stratify_key)[: args.per_qtype]
-        samples = keep_rows
-    else:
-        samples = stratified_order(samples, args.seed, key=spec.stratify_key)
-        if args.limit:
-            samples = samples[: args.limit]
+    # a qid may be absent without error under --unit (rows without evidence units) and in a row-skipping split
+    selection = select_rows(samples, data, qtypes=args.qtypes, seed=args.seed, qids_file=args.qids_file,
+                            strict_qids=args.unit is None and not spec.skips_rows(split_name), limit=args.limit,
+                            limit_per_qtype=args.limit_per_qtype, per_qtype=args.per_qtype)
+    samples = selection.samples
+    if selection.qids_missing:
+        cfg["qids_missing"] = selection.qids_missing
     n_no_evidence = 0
     if args.unit is not None and "evidence" not in spec.protocols:     # MMReD: the config split reduced to its evidence frames
         if args.unit != "frame":
@@ -259,24 +202,23 @@ def main() -> int:
     cfg["rows_without_evidence"] = n_no_evidence
     if args.readout == "letters" and samples:
         option_letters(samples[0])                       # lettered choices are required; fail before the model loads
-    (run_dir / "config.json").write_text(json.dumps(cfg, indent=1, default=str))
+    write_config(run_dir, cfg)
     print(f"[rows] {len(samples)} from {spec.name}/{split_name} backbone={bspec.name} layout={layout} fence={fence} "
           f"gate={gate} regime={regime or 'full'} read={read} readout={args.readout} "
           f"load={getattr(spec, 'last_load', {}) or 'n/a'}", flush=True)
 
     # ---- model
-    rt = bb.load_runtime(bspec)
+    rt = load_model(bspec, max_pixels=args.max_pixels)
     model, processor, tok = rt.model, rt.processor, rt.tokenizer
     base_model = model                                    # positions (get_rope_index) come from the HF model
     layers = get_layers(model)
     sid = bb.special_ids(bspec, tok)
     eos_id = int(tok.eos_token_id)
     readout = letter_readout(tok) if args.readout == "letters" else None
-    bb.set_max_pixels(bspec, processor, args.max_pixels)
     res_kwargs = bb.set_resolution(bspec, processor, args.res)
     if res_kwargs:
         cfg["res_kwargs"] = res_kwargs
-        (run_dir / "config.json").write_text(json.dumps(cfg, indent=1, default=str))
+        write_config(run_dir, cfg)
         print(f"[model] resolution mode {args.res}: {res_kwargs}", flush=True)
     needs_hooks = (fence and not args.fast) or (args.two_pass and not geometry.is_plain)
     hooks = FenceHooks(layers).install() if needs_hooks else None
@@ -444,7 +386,7 @@ def main() -> int:
     toks = [r["tokens"] for r in records if r.get("tokens") != ""]
     head = f"FAITHFUL dataset={spec.name} split={split_name} " \
            f"regime={regime or 'full'} res={args.res or 'default'} " \
-           f"frames={getattr(spec, 'frame_set', 'native')} max_pixels={args.max_pixels or 'default'} path={'fast' if args.fast else 'dense'} " \
+           f"frames={spec.frame_set or 'native'} max_pixels={args.max_pixels or 'default'} path={'fast' if args.fast else 'dense'} " \
            f"tokens_mean={sum(toks) / max(1, len(toks)):.0f} " \
            f"backbone={bspec.name} layout={layout} fence={fence} gate={gate} read={read} readout={args.readout} " \
            f"n={len(records)} " \
