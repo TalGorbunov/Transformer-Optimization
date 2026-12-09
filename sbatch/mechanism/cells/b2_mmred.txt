@@ -1,0 +1,47 @@
+# MECHANISM B2, MMReD seq_len 8..128 test, all 1,200 rows per N: the cheap-selector baseline (see
+# cells/b2_vnbench.txt). Compared with G: outputs/mechanism/c1 at seq 8 / 64, the stored ladder elsewhere
+# (outputs/scaleup/mmred/qwen2.5-vl-7b/s4_method/seq_len_<N>_test/twopass_L20seq16).
+# Submit: sbatch/mechanism/chain.sbatch (a resubmit continues: finished commands are skipped).
+C=$OUT_BASE/b2/mmred
+DATA=--dataset mmred --data-root $MMRED_ROOT --split test
+READ=$DATA --backbone qwen2.5-vl-7b --max-seq-tokens 60000 --arm plain --two-pass
+
+experiments/select_frames.py siglip $DATA --config seq_len_8 --k evidence 4 8 --output $C/seq_len_8/select
+experiments/evaluate.py $READ --config seq_len_8 --kept-from $C/seq_len_8/select/*/kept_kevidence.csv \
+    --output $C/seq_len_8/kevidence
+experiments/evaluate.py $READ --config seq_len_8 --kept-from $C/seq_len_8/select/*/kept_k4.csv \
+    --output $C/seq_len_8/k4
+experiments/evaluate.py $READ --config seq_len_8 --kept-from $C/seq_len_8/select/*/kept_k8.csv \
+    --output $C/seq_len_8/k8
+
+experiments/select_frames.py siglip $DATA --config seq_len_16 --k evidence 4 8 --output $C/seq_len_16/select
+experiments/evaluate.py $READ --config seq_len_16 --kept-from $C/seq_len_16/select/*/kept_kevidence.csv \
+    --output $C/seq_len_16/kevidence
+experiments/evaluate.py $READ --config seq_len_16 --kept-from $C/seq_len_16/select/*/kept_k4.csv \
+    --output $C/seq_len_16/k4
+experiments/evaluate.py $READ --config seq_len_16 --kept-from $C/seq_len_16/select/*/kept_k8.csv \
+    --output $C/seq_len_16/k8
+
+experiments/select_frames.py siglip $DATA --config seq_len_32 --k evidence 4 8 --output $C/seq_len_32/select
+experiments/evaluate.py $READ --config seq_len_32 --kept-from $C/seq_len_32/select/*/kept_kevidence.csv \
+    --output $C/seq_len_32/kevidence
+experiments/evaluate.py $READ --config seq_len_32 --kept-from $C/seq_len_32/select/*/kept_k4.csv \
+    --output $C/seq_len_32/k4
+experiments/evaluate.py $READ --config seq_len_32 --kept-from $C/seq_len_32/select/*/kept_k8.csv \
+    --output $C/seq_len_32/k8
+
+experiments/select_frames.py siglip $DATA --config seq_len_64 --k evidence 4 8 --output $C/seq_len_64/select
+experiments/evaluate.py $READ --config seq_len_64 --kept-from $C/seq_len_64/select/*/kept_kevidence.csv \
+    --output $C/seq_len_64/kevidence
+experiments/evaluate.py $READ --config seq_len_64 --kept-from $C/seq_len_64/select/*/kept_k4.csv \
+    --output $C/seq_len_64/k4
+experiments/evaluate.py $READ --config seq_len_64 --kept-from $C/seq_len_64/select/*/kept_k8.csv \
+    --output $C/seq_len_64/k8
+
+experiments/select_frames.py siglip $DATA --config seq_len_128 --k evidence 4 8 --output $C/seq_len_128/select
+experiments/evaluate.py $READ --config seq_len_128 --kept-from $C/seq_len_128/select/*/kept_kevidence.csv \
+    --output $C/seq_len_128/kevidence
+experiments/evaluate.py $READ --config seq_len_128 --kept-from $C/seq_len_128/select/*/kept_k4.csv \
+    --output $C/seq_len_128/k4
+experiments/evaluate.py $READ --config seq_len_128 --kept-from $C/seq_len_128/select/*/kept_k8.csv \
+    --output $C/seq_len_128/k8

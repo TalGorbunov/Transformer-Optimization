@@ -1,0 +1,51 @@
+# MECHANISM B2, VNBench planted N = 8..128, every row: the cheap-selector baseline. experiments/select_frames.py
+# siglip ranks the N frames by SigLIP-base image-text cosine similarity with the question and keeps the top k
+# (k = the row's own evidence count, an oracle count; 4; 8); Qwen-7B then reads the kept frames exactly as the
+# two-pass method reads its gate's frames (evaluate --two-pass --arm plain --kept-from). Compared with G (the
+# gate on the model's own state): outputs/mechanism/c1 at N = 64 / 128, the stored ladder elsewhere.
+# Band: SigLIP top-k clearly below G. Changes the claim if: within about 2 points of G.
+# Submit: sbatch/mechanism/chain.sbatch (a resubmit continues: finished commands are skipped).
+C=$OUT_BASE/b2/vnbench
+DATA=--dataset vnbench --data-root $VNBENCH_ROOT --split test --frame-set native --protocol planted
+READ=$DATA --backbone qwen2.5-vl-7b --max-pixels 151200 --max-new-tokens 8 --max-seq-tokens 60000 --arm plain \
+     --two-pass
+
+experiments/select_frames.py siglip $DATA --n-frames 8 --k evidence 4 8 --output $C/planted_N8/select
+experiments/evaluate.py $READ --n-frames 8 --kept-from $C/planted_N8/select/*/kept_kevidence.csv \
+    --output $C/planted_N8/kevidence
+experiments/evaluate.py $READ --n-frames 8 --kept-from $C/planted_N8/select/*/kept_k4.csv \
+    --output $C/planted_N8/k4
+experiments/evaluate.py $READ --n-frames 8 --kept-from $C/planted_N8/select/*/kept_k8.csv \
+    --output $C/planted_N8/k8
+
+experiments/select_frames.py siglip $DATA --n-frames 16 --k evidence 4 8 --output $C/planted_N16/select
+experiments/evaluate.py $READ --n-frames 16 --kept-from $C/planted_N16/select/*/kept_kevidence.csv \
+    --output $C/planted_N16/kevidence
+experiments/evaluate.py $READ --n-frames 16 --kept-from $C/planted_N16/select/*/kept_k4.csv \
+    --output $C/planted_N16/k4
+experiments/evaluate.py $READ --n-frames 16 --kept-from $C/planted_N16/select/*/kept_k8.csv \
+    --output $C/planted_N16/k8
+
+experiments/select_frames.py siglip $DATA --n-frames 32 --k evidence 4 8 --output $C/planted_N32/select
+experiments/evaluate.py $READ --n-frames 32 --kept-from $C/planted_N32/select/*/kept_kevidence.csv \
+    --output $C/planted_N32/kevidence
+experiments/evaluate.py $READ --n-frames 32 --kept-from $C/planted_N32/select/*/kept_k4.csv \
+    --output $C/planted_N32/k4
+experiments/evaluate.py $READ --n-frames 32 --kept-from $C/planted_N32/select/*/kept_k8.csv \
+    --output $C/planted_N32/k8
+
+experiments/select_frames.py siglip $DATA --n-frames 64 --k evidence 4 8 --output $C/planted_N64/select
+experiments/evaluate.py $READ --n-frames 64 --kept-from $C/planted_N64/select/*/kept_kevidence.csv \
+    --output $C/planted_N64/kevidence
+experiments/evaluate.py $READ --n-frames 64 --kept-from $C/planted_N64/select/*/kept_k4.csv \
+    --output $C/planted_N64/k4
+experiments/evaluate.py $READ --n-frames 64 --kept-from $C/planted_N64/select/*/kept_k8.csv \
+    --output $C/planted_N64/k8
+
+experiments/select_frames.py siglip $DATA --n-frames 128 --k evidence 4 8 --output $C/planted_N128/select
+experiments/evaluate.py $READ --n-frames 128 --kept-from $C/planted_N128/select/*/kept_kevidence.csv \
+    --output $C/planted_N128/kevidence
+experiments/evaluate.py $READ --n-frames 128 --kept-from $C/planted_N128/select/*/kept_k4.csv \
+    --output $C/planted_N128/k4
+experiments/evaluate.py $READ --n-frames 128 --kept-from $C/planted_N128/select/*/kept_k8.csv \
+    --output $C/planted_N128/k8
