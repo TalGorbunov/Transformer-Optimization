@@ -33,7 +33,9 @@ describe() {                          # one squeue row: id|name|state|elapsed|li
   tree="$(dirname "$(dirname "$(dirname "$script")")")"
   echo "== $id  $name  $state  $elapsed of $limit  ${node:-($reason)}"
   echo "   wrapper   ${script#"$REPO"/}"
-  [ "$tree" != "$REPO" ] && [ "$(basename "$script")" = "chain.sbatch" ] && echo "   code      ${tree#"$REPO"/}   (a draft tree, not the committed code)"
+  if [ "$tree" != "$REPO" ] && [ "$(basename "$script")" = "chain.sbatch" ]; then
+    echo "   code      ${tree#"$REPO"/}   (a draft tree, not the committed code)"
+  fi
   if [ ! -f "$log" ]; then echo "   log       $log (not written yet)"; return; fi
   echo "   log       tail -f $log"
   [ -f "logs/$name-$id.side.out" ] && echo "   side log  tail -f logs/$name-$id.side.out   (CPU task riding on the job)"
@@ -44,7 +46,8 @@ describe() {                          # one squeue row: id|name|state|elapsed|li
     root="$(grep -F '[run_logged] output_root=' "$log" | tail -1 | sed 's/.*output_root=//')"
     echo "   cell file ${cell:-unknown}"
     echo "   step      ${step:-not started}   ($(grep -c -E '^--- [0-9]+/[0-9]+ .*: ok' "$log") finished in this job," \
-         "$(grep -c -F '[run_chain] skipped:' "$log") skipped as done by an earlier job, $(grep -c -E '^--- .*FAILED' "$log") failed)"
+         "$(grep -c -F '[run_chain] skipped:' "$log") skipped as done by an earlier job," \
+         "$(grep -c -E '^--- .*FAILED' "$log") failed)"
     echo "   command   ${command:-none yet} ..."
     if [ -n "$root" ]; then
       run_dir="$(ls -dt "$root"/2* 2>/dev/null | head -1)"
