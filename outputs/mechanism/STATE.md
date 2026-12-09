@@ -17,13 +17,13 @@ and report) or `inconclusive` (with the reason).
 | cell | status | jobs | run dirs | verdict |
 |---|---|---|---|---|
 | S0 | readers, 32B, selectors, constrained readout: green; M instruments: next | 345419, 345420, 345489, 345897 | `outputs/_scratch/mechanism_s0/` | green so far |
-| M1 | unblocked 2026-12-09 (R10 `1c1113d`, R11 `fe7a6bf`); smoke next | | | |
-| M2 | unblocked; smoke next | | | |
-| M3 | unblocked; smoke next | | | |
-| M4 | unblocked; smoke next | | | |
+| M1 | done | 346246, 346247, 346254 | `outputs/mechanism/m1/` | in band: every type with fillers follows the k/N share form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
+| M2 | MMReD done; VNBench ran with dynamic tiling (my error): rerun at `--res lo` to submit | 346248 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94); VNBench: not a valid reading yet |
+| M3 | N = 8..64 done; N = 128 pending on the H200 | 346249, 346250; 346253 | `outputs/mechanism/m3/` | **changes the claim**: counting alpha 0.78-1.08 against the needle's 0.46, gated not flat on counting (decay in the count); reported to Tal 2026-12-09 |
+| M4 | Qwen N = 8, 16, 32, 128 done; N = 64 to rerun; InternVL cancelled (tiling), to rerun at `--res lo` | 346251; 346252 cancelled | `outputs/mechanism/m4/` | Qwen: in band so far (plain alpha > 0 on 9 of 9 tasks, gated flat) |
 | B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
 | B2 | VNBench done; MMReD running | 345543; 345783 | `outputs/mechanism/b2/` | VNBench: in band (SigLIP top-k 0.69-0.73 at N=64 vs G 0.868) |
-| B3 | VNBench done; MMReD free-generation rows = answer-format artefact; constrained rerun running | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | VNBench: in band, weakly (0.864 -> 0.758 over N = 8 -> 128; paired N8 - N128 +0.057 [0.019, 0.095]); MMReD: pending the rerun |
+| B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | VNBench N=64 and MMReD seq8 done; N=128 and seq64 running | 345490 (T/E); 345539-42 | `outputs/mechanism/c1/` | both finished cells in band: G - P +0.151 [0.130, 0.173] and +0.045 [0.016, 0.072] |
 | C2 | VNBench done; MMReD seq64 running | 345491-93 | `outputs/mechanism/c2/` | VNBench: in band (far - P +0.151 of O - P +0.161 at N=64) |
 
@@ -461,3 +461,84 @@ and report) or `inconclusive` (with the reason).
   reads take 3.5–4 h each (cache-free decoding with mapped positions).
 - **Resubmitted: job 346584** `c2_mmred_seq64` (l40s, 24h_4g, 06:00:00, --mem=80G, N=64) for the `original` mode only.
 - 346254 `m1_gated_N128` started on the H200 (14:59). 346253 `m3_N128` still pending there.
+
+### 2026-12-09 16:30 landed: B3 MMReD rerun (in band), M1 complete (in band), M3 N = 8..64 (**changes the claim: stop and report**), M4 Qwen 4 of 5 N (in band so far), M2 (MMReD in band; **VNBench ran at the wrong resolution mode, my error**)
+- **B3 MMReD, constrained readout: 346141 (4/4, 3:43:12), 346142 (1/1, 4:15:29), 346143 (5/5, 4:04:12). In band.**
+  Plain, 480 rows per seq_len (the same rows for both backbones), parse_fail 0 everywhere. Table
+  `outputs/mechanism/b3/SCALE_mmred_constrained.md` (cells `cells_mmred_constrained.tsv`):
+
+  | seq_len | 32B | 7B | 32B − 7B (paired, 480 rows) |
+  |---|---|---|---|
+  | 8 | 0.665 [0.621, 0.706] | 0.552 [0.508, 0.598] | +0.113 [+0.067, +0.158] |
+  | 16 | 0.554 [0.508, 0.598] | 0.425 [0.381, 0.469] | +0.129 [+0.081, +0.177] |
+  | 32 | 0.483 [0.442, 0.527] | 0.367 [0.325, 0.410] | +0.117 [+0.071, +0.163] |
+  | 64 | 0.465 [0.421, 0.508] | 0.317 [0.275, 0.358] | +0.148 [+0.104, +0.194] |
+  | 128 | 0.344 [0.302, 0.388] | 0.250 [0.210, 0.290] | +0.094 [+0.048, +0.140] |
+
+  The 32B falls with N as the 7B does (−0.32 against −0.30 from seq 8 to 128); scale adds a constant 0.09–0.15.
+  Run dirs `outputs/mechanism/b3/mmred_constrained/<backbone>/seq_len_<N>/`. The free-generation rows of 345475-76
+  stay as the record of the answer-format artefact.
+  - Side task of 346143: the full CPU suite on the committed tree (HEAD at submit), `TESTS PASSED 24/24`.
+- **M1, 346254 `m1_gated_N128` (H200, 6/6, 0:47:07): M1 complete, in band.** Gated filler mass 0.0000 at N = 128 on
+  all six types; the needle's gated evidence share is flat (char_at_frame 0.485 / 0.477 / 0.471 / 0.470 / 0.470 at
+  N = 8..128, L20). `SHARE_LAW_<type>.md` rebuilt with `--gated-n-list 16 64 128`. Still to add: the per-frame
+  share against N for the k = N type (rooms_visited) from `block_mass.csv`.
+- **M3, 346249 `m3_short` (3/3, 2:49:17) and 346250 `m3_N64` (1/1, 3:05:40); N = 128 (346253) still pending on the
+  H200. Lands in the "changes the claim if" column (counting exponent differs in size from the needle's).**
+  Table `outputs/mechanism/m3/ALPHA_N8-64.md` (`diag_fit.py alpha`, 30 pairs per type and N). L20, answer position:
+
+  | type | plain α | qfirst α | gated α |
+  |---|---|---|---|
+  | char_at_frame (needle, k = 1) | 0.46 [0.34, 0.59] | 0.90 [0.64, 1.15] | 0.02 [−0.05, 0.07] |
+  | steps_in_room | 1.08 [0.80, 1.20] | 1.09 [0.99, 1.17] | 0.79 [0.57, 1.31] |
+  | crowd_count | 0.78 [0.57, 0.89] | 0.81 [0.63, 1.04] | 0.63 [0.51, 0.79] |
+  | rooms_visited (k = N) | 0.78 [0.56, 0.96] | 0.94 [0.56, 1.11] | 0.58 [0.52, 0.67] |
+  | first_at_room | 0.45 [0.27, 0.65] | 0.40 [0.25, 0.51] | 0.65 [0.56, 0.84] |
+
+  - The needle reproduces the anchors on the new code (plain 0.43–0.47, qfirst 0.77, gated 0.02).
+  - Sign: the same on every type (influence falls with N on plain and qfirst). Size: the counting types fall about
+    twice as fast as the needle (0.78–1.08 against 0.46; steps_in_room's interval does not overlap the needle's),
+    and the gated arm is not flat on them (0.58–0.79).
+  - Why, from the same pairs (per-pair regression log dnorm = a − x log N − y log count, L20; scratch analysis, the
+    script is in the table file): on these types the count grows with N (median 2.5 → 13 over N = 8 → 64).
+
+    | type | arm | exponent in N (count held) | exponent in the count (N held) |
+    |---|---|---|---|
+    | steps_in_room | plain | 0.73 [0.53, 0.91] | 0.09 [−0.05, 0.23] |
+    | steps_in_room | gated | −0.02 [−0.07, 0.02] | 0.69 [0.66, 0.73] |
+    | crowd_count | plain | 0.43 [0.27, 0.60] | 0.22 [0.07, 0.36] |
+    | crowd_count | gated | −0.06 [−0.16, 0.04] | 0.77 [0.64, 0.91] |
+    | rooms_visited (gate hides nothing) | gated | 0.61 [0.51, 0.71] | 0.05 [−0.12, 0.21] |
+
+    Under the gate the dependence on N is gone on the counting types too (−0.02, −0.06); what remains is a decay in
+    the number of frames shown (0.7–0.8), the k-wall of the earlier campaigns. On plain the decay is in N.
+  - What it changes: the paper cannot say "the counting exponent matches the needle's". It can say: influence falls
+    with N on every type; the gate removes the dependence on N on every type; on growing-count types a decay in the
+    count remains under the gate. **Reported to Tal; no new submissions until their word.**
+- **M4 Qwen, 346251 `m4_qwen`: CHAIN PASSED 4/5 (3:40:32), N = 8, 16, 32, 128 done. In band so far.** Table
+  `outputs/mechanism/m4/ALPHA_qwen_partial.md`. L20, answer position, 20 pairs per task and N: plain α positive on
+  all nine tasks (retrieval 0.02 / 0.06 / 0.14, ordering 0.13–0.24, counting 0.23–0.29; ret_edit1's interval is
+  [0.00, 0.03], the weakest), gated α within ±0.06 of 0 on all nine with intervals that include 0. Here the count
+  is fixed (≤ 6 needles), and the gate is flat, which agrees with M3's reading.
+  - N = 64 FAILED after 6 of 9 tasks: `AssertionError: [video9812_cnt_insert1] edited frame 61 is byte-identical`.
+    The control member replaces a filler by the nearest unused pool frame, and on this video that frame is the same
+    picture (a still passage). Not a probe error in the measured pairs; the probe stops instead of skipping the
+    row. The legacy probe has the same assertion. Partial run dir `planted_N64/20261209_132938_346251` (not in the
+    fit). Fix drafted, not committed (chains are running): skip such a row on ablation pairs.
+- **M2, 346248 `m2_internvl` (15/15, 3:26:03).**
+  - MMReD (valid: 256 tokens per frame, 20 rows per type and N, N = 8..64): **in band.** Frame-share fit, e^s per
+    module 15 / 21 / 26 / 31 / 35: char_at_frame 1.11 / 2.41 / 2.49 / 1.38 / 1.24 (the 7B: 1.79 at L20), share
+    0.25 → 0.15 → 0.063 → 0.047 at module 21; steps_in_room 0.93 / 0.94 / 0.97 / 0.74 / 0.94 (the 7B: 1.06).
+    Needle-preferring heads sit in module 26 (h24, h20, h26: per-frame ratio 5–9).
+  - **VNBench: not a valid reading (my error in the cell file).** `probe_attention.py` and `probe_hahn.py` have no
+    `--res` flag, so InternVL ran with the processor's dynamic tiling (3 to 13 tiles = 772 to 3,340 tokens per
+    frame) and not the one-tile mode (`--res lo`, 256 tokens per frame) of every stored InternVL evaluation.
+    Consequences: 146 of 180 rows skipped as too long at N = 32 and 64, all 180 at N = 128; the rows that ran are
+    not the intended configuration. For the record, what the tiled runs show: share falls like k/N
+    (0.36 / 0.19 / 0.087 / 0.043 at module 21) with e^s 0.96–1.06 at every module and no needle-preferring head
+    (best head 1.4 at N = 8). If the one-tile rerun shows the same, M2 lands in "preference far from the 7B's".
+    `outputs/mechanism/m2/SHARE_LAW_vnbench.md` holds the tiled fit (labelled here as not valid).
+  - The same flaw was in 346252 `m4_internvl` (N = 8 done in 1:44, N = 16 running): **cancelled at 16:22**. Its
+    N = 8 run dir stays as a tiled record.
+  - Fix drafted, not committed: `--res` on both probes (through `bb.set_resolution`, as `evaluate.py`). Reruns to
+    submit after Tal's word: M2 VNBench and M4 InternVL at `--res lo`, M4 Qwen N = 64.
