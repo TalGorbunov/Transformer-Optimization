@@ -54,7 +54,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R9 | green | `852aa3b` | one job, one process, n306 (345060): units 17/17 + evaluate goldens 30/30 + capture and probe goldens 2/2, all byte-equal (no golden file changed); new unit test: `dense_forward` == the hooks-based forward bit for bit; proofs on `draft/r9`, byte-equal to the commit |
 | R10 | green (labelled behaviour change; GPU rule restated on the direct check, Tal's option 2) | `1c1113d` | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 of the legacy reading at L12 / 16 / 20 / 24; L27 h7, h9 differ by up to 2e-2. Direct check 345797 (same 180 rows, four readings in one forward): against the sdpa kernel's own masses, `core.attention` is within 1.3e-4 on all 50,400 deciding values and is the closer reading on 125 of 125 flagged values (median \|b - k\| 8.9e-06, median \|a - k\| 3.3e-03): the legacy float32 re-rotation was the reading that was off |
 | R11 | green (labelled behaviour change: new probe cells; the legacy cells are byte-equal) | `fe7a6bf` | one job, 345859 (n309), on the final draft bytes. GPU A/B (`legacy/v3` vs the draft, MMReD seq 8, three legacy types, 30 pairs, four arms, 12 with controls): `pairs.csv` 1,620 rows, `logits.csv` 504, `controls.csv` 1,512, all IDENTICAL byte for byte. CPU suite 21/21 after `GOLDEN_UPDATE=1` for `test_probe_golden`; golden diff = the three legacy hahn `config.json` (new flag keys, same values) + two new scenario dirs (`hahn_generic`, `hahn_video_ablate`); no csv of a legacy scenario changed |
-| R12 | pending | | |
+| R12 | green | `4cce6ef` | the whole CPU suite in one process, 24/24, no golden changed, on `draft/r12b` = 5655389 + the 12 files (side task of 349471, n307); working tree byte-equal to the draft on core/ experiments/ tests/ sbatch/lib at the commit; first draft 24/24 (346281) |
 | R13 | pending | | |
 | R14 | pending | | |
 | R15 | pending | | |
@@ -624,3 +624,14 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 - Not committed yet: chain job 349480 `m3_N128_unfenced` started at 11:36 and reads the working tree (estimate
   5-8 h). R12 is committed when it has ended and no other chain is running (346253 `m3_N128` is pending on the
   H200; if it starts first, R12 waits for it as well).
+
+### 2026-12-10 15:15 R12 — committed (`4cce6ef`)
+- Quiet window: 349480 `m3_N128_unfenced` ended at 15:02 (CHAIN PASSED 1/1); no chain job running (346253 pending;
+  the running jobs are the B1 trainers and evaluations, which import `legacy/v2`).
+- Before the copy: the three commits between the draft's base (5655389) and HEAD touch only STATE files and two cell
+  files (`git diff --stat`); `diff -rq` of core/ experiments/ tests/ sbatch/lib between `draft/r12b` and the
+  working tree listed exactly the 12 R12 files. After the copy the same `diff -rq` is empty.
+- Refactor, no behaviour change; proof as in the 12:30 entry (suite 24/24 on `draft/r12b`).
+- 346253 `m3_N128`, if it starts, runs the R12 tree: the same code the suite passed on.
+- Next: R13 (sbatch cleanup; `DRY_RUN=1` on every wrapper), then R14, R15. Schedule guard: R1-R9 were green on
+  2026-12-08, so R12-R14 are not deferred.

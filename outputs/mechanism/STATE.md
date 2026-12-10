@@ -18,10 +18,10 @@ and report) or `inconclusive` (with the reason).
 |---|---|---|---|---|
 | S0 | readers, 32B, selectors, constrained readout: green; M instruments: next | 345419, 345420, 345489, 345897 | `outputs/_scratch/mechanism_s0/` | green so far |
 | M1 | done | 346246, 346247, 346254 | `outputs/mechanism/m1/` | in band: every type with fillers follows the k/N share form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
-| M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim; Tal accepted the rewording 2026-12-10** (the law's form holds on both backbones, the preference constant is backbone- and dataset-specific); all-36-module photograph 349471 submitted |
-| M3 | N = 8..64 done; N = 128 pending on the H200 | 346249, 346250; 346253 | `outputs/mechanism/m3/` | **changes the claim**: counting alpha 0.78-1.08 against the needle's 0.46, gated not flat on counting (decay in the count); reported to Tal 2026-12-09 |
+| M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim; Tal accepted the rewording 2026-12-10** (the law's form holds on both backbones, the preference constant is backbone- and dataset-specific); all-36-module photograph 349471: largest e^s 1.33 (module 13), no hidden peak |
+| M3 | N = 8..64 done on three arms; N = 128 done on plain / qfirst (349480); gated N = 128 pending on the H200 | 346249, 346250, 349480; 346253 | `outputs/mechanism/m3/` | **changed the claim; Tal accepted the rewording 2026-12-09** (influence falls with N on every type; the gate removes the N dependence; a decay in the count remains under the gate). With N = 128: plain alpha 0.60 needle, 0.99 / 0.68 counting, 0.45 first_at_room, every interval above 0; table `m3/ALPHA_N8-128.md`. Caveat found: on the counting types the flip moves the answer state only 1.0-1.6 times a control edit |
 | M4 | done | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | in band on both: Qwen plain alpha 0.02-0.31 (9 of 9 intervals above 0), gated within 0.07 of 0; InternVL (one tile) plain alpha 0.05-0.22 at module 21 (8 of 9 intervals above 0), gated within 0.08 of 0 |
-| B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349458-60 train 8 epochs; 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); verdict after the 8-epoch runs |
+| B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349460 + 350146-47 train 8 epochs (349458-59 preempted three times on n321, resubmitted); 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); verdict after the 8-epoch runs |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | done | 345490 (T/E); 345539-42, 346351, 346442, 347187 | `outputs/mechanism/c1/` | in band on all four: G - P +0.151 / +0.192 (VNBench N=64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64), every interval excludes 0 |
@@ -797,3 +797,62 @@ and report) or `inconclusive` (with the reason).
 - The job's SIDE task (the CPU suite of the rebuilt R12 draft): `TESTS PASSED 24/24  FAILED: none` (restructure STATE).
 - Running: 349458-60 (B1, 8 epochs), 349462 / 64 / 66 and 349467-69 (B1 evaluation of the 3-epoch adapters),
   349480 `m3_N128_unfenced` (started 11:36 on n322). Pending: 346253 `m3_N128` (H200).
+
+### 2026-12-10 15:15 landed: M3 at seq 128 (plain, qfirst); B1 trainers preempted and resubmitted; R12 committed
+- **349480 `m3_N128_unfenced`: CHAIN PASSED 1/1 (3:25:58, n322)**; command line verified (PASS); run dir
+  `outputs/mechanism/m3/hahn/seq_len_128_unfenced/20261210_113728_349480`; render canary 15,616 / 15,616 frames
+  pixel-identical; replay floor 0. Pairs: 30 per type, except rooms_visited 2 (48 of 50 rows admit no flip at 128
+  steps: nearly every row already visits all six rooms).
+- **M3 with N = 128** (table `outputs/mechanism/m3/ALPHA_N8-128.md`, fit `alpha_N8-128.{json,csv,log}`; the
+  N = 8..64 table stays as `ALPHA_N8-64.md`). L20, answer position; plain and qfirst over N = 8..128, gated over
+  N = 8..64 (gated N = 128 still waits for 346253 on the H200):
+
+  | type | plain alpha | qfirst alpha | gated alpha (N <= 64) |
+  |---|---|---|---|
+  | char_at_frame (needle) | 0.60 [0.44, 0.70] | 0.82 [0.70, 1.01] | 0.02 [-0.05, 0.07] |
+  | steps_in_room | 0.99 [0.82, 1.05] | 0.92 [0.86, 0.97] | 0.79 [0.57, 1.31] |
+  | crowd_count | 0.68 [0.53, 0.74] | 0.71 [0.59, 0.86] | 0.63 [0.51, 0.79] |
+  | rooms_visited (2 pairs at N = 128) | 0.42 [0.22, 0.87] | 0.71 [0.48, 0.88] | 0.58 [0.52, 0.67] |
+  | first_at_room | 0.45 [0.26, 0.56] | 0.34 [0.26, 0.44] | 0.65 [0.56, 0.84] |
+
+  - Against the reworded claim (accepted 2026-12-09): **holds through N = 128.** Influence falls with N on every
+    type on both mask-free arms, every interval above 0. No new "changes the claim" landing.
+  - The needle steepens at its last point (plain median 7.5 at N = 64, 3.6 at N = 128): its plain alpha moves from
+    0.46 (N <= 64, the anchor range) to 0.60. The slope per doubling is not constant (0.45, 0.27, 0.73, 1.06), so
+    a single exponent is a summary of the curve, not a law.
+  - Count regression with N = 128 added (same script): steps_in_room plain exponent in N 0.73 [0.59, 0.87], in the
+    count 0.07 [-0.06, 0.19]; crowd_count plain 0.37 [0.23, 0.51] and 0.19 [0.05, 0.33]. Same picture as at
+    N <= 64: on plain the decay is in N.
+  - **Caveat, new, for the paper's wording** (table "flip against control" in the same file; 12 control pairs per
+    type and N): on plain the needle's flip moves the answer state 3-5 times as much as an answer-keeping control
+    edit from N = 16 on; on steps_in_room and crowd_count the ratio is 1.0-1.6 at every N, N = 8 included (qfirst
+    the same). On the counting types most of the measured influence, and most of its decay, is the response to any
+    one-frame edit, not to the edit that changes the answer. Under the gate a control edit in a hidden frame has
+    influence 0, so the gated column is answer-relevant. This does not contradict the reworded claim; it limits
+    what "influence" may be called on the counting types on plain. Reported to Tal.
+- **B1, incident: two of the three 8-epoch trainers were preempted three times in four hours.** 349458 (seed 0)
+  and 349459 (seed 1) ran on n321; that node also belongs to the partition `l40s-benisty`, whose jobs run on the
+  `contrib` QOS, and `contrib` preempts every regular QOS (`PreemptType=preempt/qos`). Each requeue restarted the
+  trainer from zero (the legacy trainer has no resume). 349460 (seed 2) is on n322, which has no owner partition,
+  and has not been touched (3:46 at 15:11). The evaluation job 349468 was preempted three times as well and now
+  runs on n308.
+  - `scontrol update ... Partition=` is refused like the QOS change, so both were cancelled while pending (no
+    progress to lose) and resubmitted with the same arguments on nodes without an owner partition:
+
+    | job | wrapper (knobs) | runs | partition, QOS, wall | log | results |
+    |---|---|---|---|---|---|
+    | 350146 `b1_ep8_s0` | `sbatch/mechanism/b1_train.sbatch` (`SEED=0 LIMIT=2400 EPOCHS=8 VAL_LIMIT=600`) | `legacy/v2/experiments/train.py --no-fence --layout paper` | `-p l40s-public,a100-public`, 4d_1g, 4-00:00:00 | `logs/b1_ep8_s0-350146.out` | `outputs/mechanism/b1_lora/train_ep8/seed0/` |
+    | 350147 `b1_ep8_s1` | the same, `SEED=1` | the same | the same | `logs/b1_ep8_s1-350147.out` | `outputs/mechanism/b1_lora/train_ep8/seed1/` |
+
+    Dry-run command lines equal 349460's (seed aside). Both started within minutes: 350146 on n313, 350147 on n306
+    (A100 40 GB; the trainer holds 27.4 GB on the L40S).
+  - Dead run dirs of the preempted attempts (no adapter, left in place): `train_ep8/seed0/20261210_{112327,
+    133607,143722}_*`, `train_ep8/seed1/20261210_{112701,133630,143750}_*`.
+  - Rule from now on: a job longer than about an hour without a resume goes to `l40s-public` (n322) or
+    `a100-public` only. Nodes with an owner partition, where `contrib` jobs preempt: n321 (l40s-benisty), n315
+    (h200-dds), n317-318 (rtx6k-shocher), n319-320 (b200-sharir). 349464 `b1_ev3_s1_N128` is still on n321
+    (24h_1g); if it is preempted it is resubmitted on the safe nodes.
+  - Cost: seeds 0 and 1 lose four hours; their 8 epochs now end around 2026-12-13 21:00.
+- **R12 committed (`4cce6ef`)** in the quiet window after 349480 (no chain job running; restructure STATE).
+- Queue 15:11: running 349460, 350146, 350147 (trainers), 349462 / 64 / 66 and 349467-69 (evaluation of the
+  3-epoch adapters); pending 346253 `m3_N128` (H200).
