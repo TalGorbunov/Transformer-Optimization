@@ -45,7 +45,8 @@ assistant turn opens with the answer prefix ('{ "answer": "') and every token mu
 (MMReD: the official inference's guided_json schema per answer type, core.constrained). For backbones that reason
 aloud instead of answering (Qwen2.5-VL-32B on MMReD); unfenced reads only; run dirs carry _constrained.
 
-Anchors (run dirs under outputs/scaleup/ and outputs/diag/; the Four Walls page, docs/FOUR_WALLS_2026-10-20.md):
+Anchors (run dirs under outputs/scaleup/ and outputs/diag/; the Four Walls page, which
+legacy/v3/experiments/figs/four_walls.py builds):
   MMReD seq_len_8 test, --arm plain (the P column)                         -> 618/1200 = 0.515 (jobs 156676, 159293)
   VNBench planted N=64, --arm gated --fast --two-pass (oracle, O)            -> 0.877; with --gate-npz gate_L20_fit{B,A}.npz
                       on the held-out fold (G)                              -> 0.866; plain dense read (P) 0.717

@@ -49,9 +49,10 @@ The main park dataset is `mmred_images_park` (seq 1–8, 4,400 samples, seed 0).
 
 ## Migration bookkeeping
 
-- Copies: `sbatch/migrate/copy_tree.sbatch` via `submit.sh` + the two manifests; every job log
+- Copies: `legacy/v3/sbatch/migrate/copy_tree.sbatch` (retired from the root 2026-12) via `submit.sh` + the two
+  manifests; every job log
   (`logs/copy_tree-<jobid>.out`) ends with `OK (rsync clean)` and a file-count MATCH.
-- Switch: `sbatch/migrate/switch_symlinks.sh <manifest>` re-verifies counts + sampled md5s, then
+- Switch: `legacy/v3/sbatch/migrate/switch_symlinks.sh <manifest>` re-verifies counts + sampled md5s, then
   renames the original to `<name>.moved-20260921` and puts the symlink in place. The originals
   are deleted by hand, never by a script (`cleanup_2026-09-21.sh`).
 - Job-time staging: `sbatch/lib/common.sh:stage_split` copies a per-split tarball

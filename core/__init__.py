@@ -11,13 +11,17 @@
 
 Modules (tests/ pins each on CPU):
   constants   benchmark vocabulary + mask/model constants
-  model       the frozen 4-bit backbone by its Qwen name; layer / position accessors
-  backbones/  the backbone seam (Qwen2.5-VL 3B/7B/32B, InternVL3.5-8B, Gemma-3-12B): delimiters, blocks, positions
-  data/       the dataset seam (MMReD, HERBench, MINERVA, VNBench): rows, frames, evidence labels, scoring
+  backbones/  the backbone seam (Qwen2.5-VL 3B/7B/32B, InternVL3.5-8B, Gemma-3-12B): delimiters, blocks, positions;
+              runtime.py loads the frozen 4-bit model and gives layer / position accessors
+  data/       the dataset seam (MMReD, HERBench, MINERVA, VNBench): rows, frames, evidence labels, scoring, flip
+              pairs (mmred_flips.py); video_prep.py is the preparation-only side
   fence       block masks, position reset, slot positions, hook plumbing, cache-free decoding
   fastpath    the batched fenced forward (prefix cache + per-block batch + tail over the kept blocks)
+  method      the reads built on them: dense fenced forward, gate application, the two-pass read
+  attention   the attention photograph on any backbone (answer-row weights per layer and head)
+  constrained generation held to the dataset's answer form (--readout constrained)
   mmred       the official MMReD benchmark: rows, frames, gold recomputation, evidence rules
   prompt      the paper's prompt (verbatim), message layouts, answer parsing
-  metrics     the numeric coverage split, bootstrap intervals
+  metrics     bootstrap and Wilson intervals
 """
-__version__ = "2.1.0"
+__version__ = "3.0.0"

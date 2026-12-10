@@ -38,5 +38,5 @@ for spec in "2h_2g 3 smokes <2h; 2 GPUs total per user" "12h_4g 3 standard <12h"
     printf '%-8s %4s %4s %4s %5s  %s\n' "$q" "$cap" "$run" "$pend" "$free" "$note"
 done
 echo "  Rule: a batch never queues more jobs on a QOS than its FREE column; spread 1-GPU jobs over 12h_4g -> 24h_1g -> 24h_4g -> 4d_1g -> 72h_8g,"
-echo "  or chain several cells inside one job. A pending job can be moved: scontrol update JobId=<id> QOS=<qos> [TimeLimit=HH:MM:SS] [Partition=<p>]."
-echo "  DefaultTime 2h everywhere: pass --time. Pending reason QOSMaxJobsPerUserLimit = cap (move it); Resources/Priority = waiting for hardware."
+echo "  or chain several cells inside one job. A pending job cannot be moved (scontrol update QOS= / Partition= is refused): scancel and resubmit."
+echo "  DefaultTime 2h everywhere: pass --time. Pending reason QOSMaxJobsPerUserLimit = cap (resubmit); Resources/Priority = waiting for hardware."

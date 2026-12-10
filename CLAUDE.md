@@ -2,9 +2,9 @@
 
 > Read automatically at the start of every Claude Code session. Keep it **operational**: how to
 > work in this repo and on this cluster. Research findings go in `RESULTS.md`, not here.
-> **2026-09-21: the repo is being rewritten** (branch `rewrite`). Scope and decisions:
-> `~/.claude/plans/ok-i-want-to-nifty-brook.md`. Execution plan (who does what, in what order, how
-> each step is proven): `docs/REWRITE_EXECUTION_2026-09-21.md`. Working agreement: Claude drafts
+> **2026-12: the repo was restructured in place** (branch `restructure-2026-12`). Brief and step log,
+> with the proof of every step: `outputs/restructure/CAMPAIGN_BRIEF.md`, `outputs/restructure/STATE.md`.
+> The code before it is frozen in `legacy/v3/` (`ARCHIVE_MAP.md` there). Working agreement: Claude drafts
 > each `core/` / `experiments/` body only after a per-module mini-plan Tal has OK'd; Tal reads every
 > diff before it is committed. Nothing in `core/` is implemented unasked.
 
@@ -14,18 +14,25 @@
 
 - **Thesis topic:** relieving the **aggregation (over-squashing) bottleneck** in a frozen
   vision-language transformer with GNN-style message passing (message passing ≈ attention).
-- **Author:** Tal Gorbunov (MSc). Feb–Jul 2026 data/probes; paper target CVPR (Nov 2026).
+- **Author:** Tal Gorbunov (MSc). Paper target: ICML 2027; number freeze about 2027-01-03.
 - **Backbone:** `Qwen/Qwen2.5-VL-7B-Instruct`, always **frozen + 4-bit nf4**, bf16 compute, `sdpa`.
-- **Benchmark:** the OFFICIAL MMReD (HF `ef1e43ce/mmred` + Fr0do/mmred renders, native 512 px,
-  the paper's prompt verbatim). 24 question types, exact match. Train on seq_len ≤ 16, test on
-  all lengths (32/64/128 = extrapolation). **Nothing else is a valid dataset for new work**;
-  the custom park generators are frozen under `legacy/v1/datasets/`.
+  Behind the seam in `core/backbones/`: Qwen2.5-VL 3B / 32B, InternVL3.5-8B (probes need `--res lo`:
+  one tile per frame), Gemma-3-12B.
+- **Benchmarks:** the OFFICIAL MMReD (HF `ef1e43ce/mmred` + Fr0do/mmred renders, native 512 px,
+  the paper's prompt verbatim; 24 question types, exact match; train (gates, baselines) on
+  seq_len ≤ 16, test on all lengths, 32/64/128 = extrapolation) and **VNBench** (needles inserted in real
+  video; the main real-video benchmark since 2026-10-10; planted and uniform sampling, N = 8..128).
+  HERBench lite and MINERVA are secondary. The custom park generators are frozen under
+  `legacy/v1/datasets/` and are **not a valid dataset for new work**.
 - **THE METHOD (current):** (1) **fence** — every frame in its own attention block with a
   per-block position reset, the question visible in the shared prefix (their `--prefix_question`
-  order); (2) **gate** — a per-frame classifier on each block's `<|vision_end|>` state hides
-  non-evidence blocks; (3) **read** — a small LoRA decodes the answer from prefix + kept blocks.
-  Learned carriers, scratchpads, learnmask, gating adapters, superquery/ninv/recagg/treefold are
-  RETIRED (all reproducible from `legacy/v1/`).
+  order); (2) **gate** — a logistic probe on each block's end-of-frame state (layer 20 on the 7B)
+  hides non-evidence frames; (3) **read** — the kept frames are read again, packed, in the
+  dataset's official layout by the same frozen model (two-pass). Nothing is trained but the probe.
+  LoRA readers, learned carriers, scratchpads, learnmask, gating adapters,
+  superquery/ninv/recagg/treefold are RETIRED (reproducible from `legacy/v1/`, `legacy/v2/`).
+- **The paper (2026-12):** a mechanism paper (share law, flip test, gate as the instrument). Cells,
+  canonical runs and verdicts: `outputs/mechanism/INDEX.md`; log: `outputs/mechanism/STATE.md`.
 
 ## 2. Environment setup
 
@@ -71,22 +78,31 @@ The non-negotiables, so they are never out of context:
 ## 4. Repo layout
 
 ```
-core/               THE method package (Tal writes it): constants · model · fence · mmred ·
-                    prompt · metrics — each with a legacy twin in legacy/v1/gnnformer/ and a
-                    test in tests/ that pins its contract
-experiments/        one file per experiment (prepare_data, train, evaluate, probe_hahn,
-                    probe_attention, gate_capture/gate_fit, baselines, figs/); every script
-                    takes --qtypes
-sbatch/             wrappers + lib/common.sh + migrate/ (the 2026-09-21 /rg migration)
-tests/              CPU tests — run after ANY change to core/: python tests/test_<module>.py
+core/               THE method package: constants · prompt · fence · fastpath · method (the
+                    two-pass read) · attention (the photograph) · constrained · metrics · mmred,
+                    and two seams: backbones/ (Qwen2.5-VL, InternVL3.5, Gemma-3; runtime.py loads
+                    them) and data/ (MMReD, HERBench, MINERVA, VNBench). tests/ pins each on CPU
+experiments/        one file per experiment: evaluate, gate_capture / gate_fit / gate_folds,
+                    select_frames, probe_attention, probe_hahn, prepare_data / prepare_video; fits
+                    and tables (diag_fit, share_law_fit, curve_table, pertask_table,
+                    tables/decomposition_table), figs/. Shared: _common.py (the harness),
+                    _diag_common.py, _gate_common.py, _table_common.py
+sbatch/             wrappers + lib/common.sh (run_logged, dataset_root, stage_split, stage_video,
+                    SIDE) + mechanism/ (chain.sbatch runs a cells/ file in one python process;
+                    status.sh) + parity*.sbatch (A/B against legacy/v3)
+tests/              CPU tests + golden/ (run outputs of a tiny random model, compared byte for
+                    byte) — after ANY change to core/: one file directly, the suite through
+                    sbatch/tests.sbatch
 checkpoints/        README.md (tracked) + local symlinks to canonical adapters
 data/               symlinks: mmred_hf -> /rg/shocher_prj/lab_data/mmred (official benchmark);
                     everything else -> /rg/shocher_prj/tal.gorbunov/archive/data/ (legacy only)
 outputs/            run dirs (untracked) + tracked INDEX/STATE/CAMPAIGN_BRIEF per group
 docs/               paper plan, prior art, framing audits, theory/ (HTML), archive/ (incl.
                     METHOD_2026-07.md = the retired July method)
-legacy/             pre-July-2026 code (top level) + v1/ (July–Sept 2026: gnnformer, scripts,
-                    slurm, tests, datasets, ARCHIVE_MAP.md). FROZEN. Run: PYTHONPATH=legacy/v1
+legacy/             FROZEN. top level = pre-July-2026; v1/ = July–Sept 2026 (carrier era; run with
+                    PYTHONPATH=legacy/v1); v2/ = the paper state of 2026-10-20 (trainer, adapters,
+                    retired flags); v3/ = the tree before the 2026-12 restructure (campaign
+                    submitters, migrate/, retired tables). An ARCHIVE_MAP.md in each
 RESULTS.md          append-only research log     CLAUDE.md   this file
 ```
 
@@ -144,7 +160,7 @@ RESULTS.md          append-only research log     CLAUDE.md   this file
 - Never `pip`/`conda install` into the shared env without asking.
 - Never delete or edit `legacy/`, `outputs_*`/`output_*` trees, or any data (moves leave symlinks).
 - Never submit with unconfirmed SLURM flags or an oversized QOS.
-- Never run heavy compute on the login node (copies go through `sbatch/migrate/`).
+- Never run heavy compute on the login node (copies go through `legacy/v3/sbatch/migrate/`).
 - Never put a metric in `RESULTS.md` that isn't backed by a real run.
 - Never let a comma-list ride in `sbatch --export` (silent truncation).
 - Never train on seq_len > 16 or on non-official data for a headline row.
