@@ -21,7 +21,7 @@ and report) or `inconclusive` (with the reason).
 | M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim; Tal accepted the rewording 2026-12-10** (the law's form holds on both backbones, the preference constant is backbone- and dataset-specific); all-36-module photograph 349471: largest e^s 1.33 (module 13), no hidden peak |
 | M3 | N = 8..64 done on three arms; N = 128 done on plain / qfirst (349480); gated N = 128 pending on the H200 | 346249, 346250, 349480; 346253 | `outputs/mechanism/m3/` | **changed the claim; Tal accepted the rewording 2026-12-09** (influence falls with N on every type; the gate removes the N dependence; a decay in the count remains under the gate). With N = 128: plain alpha 0.60 needle, 0.99 / 0.68 counting, 0.45 first_at_room, every interval above 0; table `m3/ALPHA_N8-128.md`. Caveat found: on the counting types the flip moves the answer state only 1.0-1.6 times a control edit |
 | M4 | done | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | in band on both: Qwen plain alpha 0.02-0.31 (9 of 9 intervals above 0), gated within 0.07 of 0; InternVL (one tile) plain alpha 0.05-0.22 at module 21 (8 of 9 intervals above 0), gated within 0.08 of 0 |
-| B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349460 + 350146-47 train 8 epochs (349458-59 preempted three times on n321, resubmitted); 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); verdict after the 8-epoch runs |
+| B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349460 + 350146-47 train 8 epochs (349458-59 preempted three times on n321, resubmitted); 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | **3-epoch ladder (2026-12-11): the lift does not collapse** (LoRA - P +0.28 at seq 8, +0.21 at seq 128; above G at every N) -> reported to Tal as a likely "changes the claim" landing; formal verdict after the 8-epoch runs |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | done | 345490 (T/E); 345539-42, 346351, 346442, 347187 | `outputs/mechanism/c1/` | in band on all four: G - P +0.151 / +0.192 (VNBench N=64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64), every interval excludes 0 |
@@ -941,3 +941,35 @@ and report) or `inconclusive` (with the reason).
 
   Seed 1's seq 8-64 values from the current start of 349468 so far: 0.807, 0.710, 0.582 (seq 64 running); they are
   entered when the job completes. All six jobs COMPLETED 0:0 except 349468.
+
+### 2026-12-11 02:10 — **B1, 3-epoch ladder complete: the LoRA lift does not collapse at N >= 32 (REPORT TO TAL)**
+- All six evaluations done (seed 1's seq 64 run finished at 21:18:57, two seconds before its job was recorded
+  PREEMPTED; the requeued 349468 was only repeating finished splits, so I cancelled it at 02:05). Repeats of the
+  same split on different nodes differ by 1-7 rows of 1,200.
+- Table: `outputs/mechanism/b1_lora/LADDER_3ep_vs_frozen.md` (script next to it). All 24 types, 1,200 rows per N:
+
+  | N | frozen plain P | gated two-pass G | oracle two-pass O | LoRA 3 epochs (seeds 0 / 1 / 2) | LoRA mean | LoRA - P | LoRA - G |
+  |---|---|---|---|---|---|---|---|
+  | 8 | 0.515 | 0.562 | 0.628 | 0.772 / 0.807 / 0.817 | 0.798 | +0.283 | +0.236 |
+  | 16 | 0.415 | 0.547 | 0.597 | 0.711 / 0.710 / 0.754 | 0.725 | +0.310 | +0.177 |
+  | 32 | 0.348 | 0.481 | 0.544 | 0.604 / 0.582 / 0.632 | 0.606 | +0.257 | +0.125 |
+  | 64 | 0.285 | 0.447 | 0.512 | 0.511 / 0.492 / 0.550 | 0.518 | +0.233 | +0.071 |
+  | 128 | 0.220 | 0.372 | 0.440 | 0.427 / 0.397 / 0.453 | 0.426 | +0.206 | +0.054 |
+
+- **Reading against the band** ("LoRA lifts N <= 16 and collapses at N >= 32" | "LoRA holds at N >= 32 -> the paper
+  needs a training-alternative section"):
+  - What stays true: LoRA's accuracy still falls with N, by 0.37 from seq 8 to seq 128 (frozen plain: 0.30). It keeps
+    53 % of its seq-8 accuracy (frozen plain 43 %, G 66 %). Fine-tuning on short sequences does not remove the
+    dependence on N. Answers above 16 are never produced (1 of 312 over three seeds at N = 64 and 128).
+  - What the band expected and does not happen: the lift over the frozen model does not vanish at N >= 32. It is
+    +0.26 / +0.23 / +0.21 at seq 32 / 64 / 128, and plain LoRA is above the gated method at every N on the 24-type
+    mean (all three seeds at seq 64 and 128) and level with the oracle two-pass from seq 64.
+  - Per regime: on the seven fixed-k = 1 types LoRA falls 0.873 -> 0.569 while G stays 0.66 -> 0.63, so G passes
+    LoRA from seq 64 (-0.03, -0.06); on the twelve growing-k types LoRA is above G at every N (+0.05 to +0.07 from
+    seq 32); on the five whole-video types the gate cannot help (G = P) and LoRA is +0.18 to +0.41 above.
+  - The epoch-1 preview (240 rows) had LoRA at 0.25 at seq 128, near the frozen 0.22: that is what "collapse"
+    was read from on 2026-12-09. With 3 epochs and the full splits it is 0.43.
+- **Status:** this is the 3-epoch ladder, and Tal's rule is that the verdict comes from the 8-epoch adapters. But
+  more training is unlikely to make LoRA weaker, so I treat this as a likely landing in the "changes the claim if"
+  column and report it now (campaign stop rule). Nothing else is submitted for B1 until Tal answers; the three
+  8-epoch trainers keep running (Tal asked for them), and their evaluation is the next B1 step.
