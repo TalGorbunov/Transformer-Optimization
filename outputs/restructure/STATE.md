@@ -55,7 +55,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R10 | green (labelled behaviour change; GPU rule restated on the direct check, Tal's option 2) | `1c1113d` | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 of the legacy reading at L12 / 16 / 20 / 24; L27 h7, h9 differ by up to 2e-2. Direct check 345797 (same 180 rows, four readings in one forward): against the sdpa kernel's own masses, `core.attention` is within 1.3e-4 on all 50,400 deciding values and is the closer reading on 125 of 125 flagged values (median \|b - k\| 8.9e-06, median \|a - k\| 3.3e-03): the legacy float32 re-rotation was the reading that was off |
 | R11 | green (labelled behaviour change: new probe cells; the legacy cells are byte-equal) | `fe7a6bf` | one job, 345859 (n309), on the final draft bytes. GPU A/B (`legacy/v3` vs the draft, MMReD seq 8, three legacy types, 30 pairs, four arms, 12 with controls): `pairs.csv` 1,620 rows, `logits.csv` 504, `controls.csv` 1,512, all IDENTICAL byte for byte. CPU suite 21/21 after `GOLDEN_UPDATE=1` for `test_probe_golden`; golden diff = the three legacy hahn `config.json` (new flag keys, same values) + two new scenario dirs (`hahn_generic`, `hahn_video_ablate`); no csv of a legacy scenario changed |
 | R12 | green | `4cce6ef` | the whole CPU suite in one process, 24/24, no golden changed, on `draft/r12b` = 5655389 + the 12 files (side task of 349471, n307); working tree byte-equal to the draft on core/ experiments/ tests/ sbatch/lib at the commit; first draft 24/24 (346281) |
-| R13 | pending | | |
+| R13 | green (suite confirmation 350219 queued) | `fa6bc12` | `DRY_RUN=1` on every wrapper over 52 knob settings, HEAD against the patched tree: 90 command lines identical, the diff is the three intended changes; `sbatch --test-only` accepts all 19 headers; new `tests/test_sbatch_common.py` 6/6; evidence in `outputs/restructure/r13_proof/` |
 | R14 | pending | | |
 | R15 | pending | | |
 
@@ -635,3 +635,39 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 - 346253 `m3_N128`, if it starts, runs the R12 tree: the same code the suite passed on.
 - Next: R13 (sbatch cleanup; `DRY_RUN=1` on every wrapper), then R14, R15. Schedule guard: R1-R9 were green on
   2026-12-09 (R9 = `852aa3b`), so R12-R14 are not deferred.
+
+### 2026-12-10 15:25 R13 — sbatch cleanup, committed (`fa6bc12`)
+- Before: `a4f36a0`. Draft `outputs/restructure/draft/r13` (= `git archive a4f36a0` + the patch
+  `outputs/restructure/r13_proof/r13_patch.py`, exact asserted string replacements).
+- What changed:
+  - `sbatch/lib/common.sh`: `dataset_root <dataset>` (one table for five wrappers' `case` lines; its source is
+    `DatasetSpec.default_root`, pinned by the new test; a shell table because a python start costs minutes on a
+    loaded /home and staging needs the root first). `stage_video <root> [frame_set]` stages the tarballs of the
+    frame set the job reads (it staged the "512" set whatever the job read; latent, every caller ran with
+    `STAGE_DATA=0`). `run_logged` creates nothing under `DRY_RUN=1`.
+  - Wrappers: the roots go through `dataset_root`; `tests.sbatch` and `diag_cpu.sbatch` honour `DRY_RUN=1`;
+    `--nodes=1` in every header; the five CPU wrappers on `cpu-amd`; `tests.sbatch` 3 h; the two B1 wrappers on
+    `l40s-public,a100-public` (no resume; n321 is preemptible, mechanism STATE 15:15).
+  - Removed (byte-equal copies stay in `legacy/v3/sbatch/`; none changed since R1): `diag_submit_tier0.sh`,
+    `mmred_ladder_submit.sh`, `scaleup_submit.sh`, `scaleup_submit_native.sh`, `unit_submit.sh`, `smoke/`,
+    `migrate/`. The untracked marker `sbatch/migrate/manifest_outputs_v1.submitted` stays on disk.
+- Proof:
+  - `r13_proof/r13_dryruns.sh`: `DRY_RUN=1 STAGE=0` on every wrapper over 52 knob settings, `python` replaced by a
+    stub, on HEAD's wrappers (`r13_dry_before.txt`) and the patched ones (`r13_dry_after.txt`). 90 assembled command
+    lines identical. The whole diff: (1) `gate_capture DATASET=vnbench`, `probe_attention DATASET=vnbench4`,
+    `unit_baseline DATASET=vnbench4` assemble instead of "unknown DATASET"; (2) `tests` / `diag_cpu` print a dry-run
+    line; (3) the dry-runs created 200 directories before and none after (`parity.sbatch`'s own `mkdir` aside).
+  - `sbatch --test-only` on all 19 wrappers: accepted. On HEAD the CPU wrappers are refused (cli_filter) and
+    `evaluate.sbatch` fails to allocate.
+  - `tests/test_sbatch_common.py` (new, 0.7 s): ALL OK, 6 tests; two mutations (a wrong root in the table; the old
+    staged folders) each fail it.
+  - `bash -n` on every wrapper. No chain job was running at the commit (346253 pending).
+- Confirmation queued: **job 350219 `r13_tests`**, the whole CPU suite (25 files, one process) of `draft/r13`
+  (byte-equal to the commit on sbatch/ tests/ core/ experiments/), submitted with no partition / QOS / time flag
+  on the command line (`sbatch --exclude=n322 --export=ALL,ONE_PROCESS=1,PYTHONPATH=<draft> sbatch/tests.sbatch`),
+  so it also exercises the new header. cpu-amd, expected to run tonight; log
+  `outputs/restructure/draft/r13/logs/r13_tests-350219.out`.
+- Left for R15 (docs still naming removed files): `CLAUDE.md` §4 and §7 (`sbatch/migrate/`), the sbatch-submit
+  skill (smoke_week3, unit_submit, mmred_ladder_submit, diag_submit_tier0, migrate; the `scontrol update` advice;
+  owner-node preemption), `data/README.md` lines 52-54, `.gitignore` line 52.
+- Next: R14 (tables).
