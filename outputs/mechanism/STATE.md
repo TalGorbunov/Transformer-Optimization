@@ -782,3 +782,18 @@ and report) or `inconclusive` (with the reason).
 - Preflight 11:34: no free GPU on any partition (300+ jobs pending on a100 / l40s / rtx6k each); 10 of my jobs
   running; free QOS slots 12h_4g 2, 24h_1g 1, 4d_1g 4, 72h_8g 1.
 - This chain job reads the working tree, so the R12 commit now also waits for it.
+
+### 2026-12-10 12:30 landed: M2 all-module photograph (no hidden peak; the reworded claim stands)
+- **349471 `m2_internvl_layers`: CHAIN PASSED 5/5 (0:53:38, n307)**; command line verified (PASS). Run dirs
+  `outputs/mechanism/m2/photo_reslo_layers/vnbench/planted_N{8,16,32,64,128}/plain/2*_349471`, 180 rows each.
+- **Result:** table `outputs/mechanism/m2/PREFERENCE_vnbench_all_modules.md`. The largest fitted e^s over the 36
+  modules is **1.33 (module 13)**; the 7B has 1.94 at layer 20 and 3.18 at layer 27. Modules 15 / 21 / 26 / 31 / 35
+  reproduce the five-module run exactly (1.21 / 1.09 / 1.07 / 1.06 / 0.98).
+  - Modules 9-16: e^s 1.02-1.33 and a per-frame ratio that grows with N (module 9: 1.12 at N = 8 to 4.14 at
+    N = 128), on 2-14 % of the answer row's attention.
+  - Modules 17-34, where the frames take 28-60 % of the attention: e^s 1.06-1.13 at every module.
+  - So the five-module photograph did not miss a preference between its modules. M2's reworded claim stands as
+    accepted; the limit "5 of 36 modules" is closed.
+- The job's SIDE task (the CPU suite of the rebuilt R12 draft): `TESTS PASSED 24/24  FAILED: none` (restructure STATE).
+- Running: 349458-60 (B1, 8 epochs), 349462 / 64 / 66 and 349467-69 (B1 evaluation of the 3-epoch adapters),
+  349480 `m3_N128_unfenced` (started 11:36 on n322). Pending: 346253 `m3_N128` (H200).

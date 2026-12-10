@@ -617,3 +617,10 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 - **Proof:** the whole CPU suite of `draft/r12b` in one process, as the SIDE task of job 349471
   (`m2_internvl_layers`, a100-public = the goldens' CPU family); output `logs/m2_internvl_layers-349471.side.out`.
 - Commit rule unchanged: only with the suite green and no chain running that started before the commit.
+
+### 2026-12-10 12:30 R12 — proof green on the rebuilt draft; the commit waits for a quiet window
+- **SIDE task of job 349471 (n307, EPYC 7742): `TESTS PASSED 24/24  FAILED: none`** on `draft/r12b` = HEAD
+  (5655389) + the 12 R12 files (log `logs/m2_internvl_layers-349471.side.out`).
+- Not committed yet: chain job 349480 `m3_N128_unfenced` started at 11:36 and reads the working tree (estimate
+  5-8 h). R12 is committed when it has ended and no other chain is running (346253 `m3_N128` is pending on the
+  H200; if it starts first, R12 waits for it as well).
