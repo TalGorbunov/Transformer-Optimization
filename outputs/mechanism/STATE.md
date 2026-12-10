@@ -912,3 +912,32 @@ and report) or `inconclusive` (with the reason).
   513/1200 = 0.427 [0.402, 0.458]; numeric answers <= 16: 0.316 (n = 272), > 16: 0.000 (n = 78). Run dir
   `outputs/mechanism/b1_lora/eval_3ep/seed0/seq_len_128_test/20261210_112348_faithful`. 3-epoch ladder only: no B1
   verdict from it.
+
+### 2026-12-11 01:45 — 3-epoch evaluations (5 of 6 landed); a correction: public nodes are not preemption-free
+- **Correction of my 2026-12-10 15:15 statement.** I wrote that n322 and the a100 nodes cannot be preempted. The
+  accounting records say otherwise. Evaluation **349468** (`b1_ev3_s1`, 24h_4g) was PREEMPTED on n308
+  (`a100-public`) at 21:18 after 6:32 h and restarted on n322 at 21:26 (its fourth start). Cluster-wide,
+  `sacct -a -X -D --state=PREEMPTED -S 2026-12-01`: 369 preemptions, of which 21 in `a100-public` (n306-313) and 3
+  for `l40s-shared` jobs on n322 (one, another user's 4d_1g job, after 3.6 days). Per GPU job-hour: n321 one per
+  14 h, a100-public one per 580 h, l40s-shared on n322 one per 460 h, l40s-public none in 218 h. No `contrib` job
+  starts on those nodes at the time (the freed GPU goes to an ordinary job within seconds); I cannot see the cause
+  from a user account.
+- **What it means for the B1 trainers** (no resume): expected restarts per run about 0.12 (a100, 70 h) and 0.17
+  (349460, `l40s-shared` on n322, 80 h): roughly a 1 in 3 chance that one of the three restarts from zero. A
+  restart costs that seed about 3 days; the number freeze (about 2027-01-03) leaves room for it. No duplicate runs
+  submitted. A watcher now reports as soon as a trainer shows `Restarts > 0` or leaves RUNNING.
+  The skill's preemption text and the memory note are corrected.
+- **Trainers, first epoch** (600 val rows): seed 2 (349460, L40S) val 0.698 after 35,813 s; seed 0 (350146, A100)
+  0.700 after 30,986 s; seed 1 (350147, A100) 0.613 after 31,508 s. Eight epochs: about 69-70 h on the A100s (end
+  about 2026-12-13 13:00) and 80 h on the L40S (end about 2026-12-13 19:00); all under the 96 h wall. The trainer
+  saves the best adapter and appends `run.log` at every epoch, so a preempted run keeps its curve so far.
+- **3-epoch adapters, test accuracy (1,200 rows per split; the 3-epoch ladder, no B1 verdict from it):**
+
+  | seed | seq 8 | seq 16 | seq 32 | seq 64 | seq 128 | jobs |
+  |---|---|---|---|---|---|---|
+  | 0 | 0.772 | 0.711 | 0.604 | 0.511 | 0.427 | 349467, 349462 |
+  | 1 | (rerunning) | (rerunning) | (rerunning) | (rerunning) | 0.397 | 349468 (running), 349464 |
+  | 2 | 0.817 | 0.754 | 0.632 | 0.550 | 0.453 | 349469, 349466 |
+
+  Seed 1's seq 8-64 values from the current start of 349468 so far: 0.807, 0.710, 0.582 (seq 64 running); they are
+  entered when the job completes. All six jobs COMPLETED 0:0 except 349468.

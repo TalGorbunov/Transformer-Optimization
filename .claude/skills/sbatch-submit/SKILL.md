@@ -55,7 +55,7 @@ step is the only cheap moment to catch a wrong command line.
 | Partition | GPUs | Notes |
 |-----------|------|-------|
 | `l40s-shared` | L40S 48 GB, n321 + n322 | default; **n321 is preemptible** (owner partition `l40s-benisty`) |
-| `l40s-public` | L40S 48 GB, n322 only | no owner: never preempted |
+| `l40s-public` | L40S 48 GB, n322 only | no owner partition; no preemption seen here 2026-12-01..10 (218 job-hours only) |
 | `cpu-amd` | no GPU; n306–313, n322 | the only partition that takes a CPU job; lowest priority tier |
 | `a100-public` | A100 **40 GB** (not 80), 9 nodes | usually idle; the 4-bit 7B fits |
 | `h200-shared` | H200 140 GB, 1 node | biggest; usually busiest |
@@ -89,11 +89,15 @@ Decision guide:
   and resubmit with the full request. Look at `squeue` first: do not cancel a job that has just started.
   Reasons `Resources` / `Priority` mean the GPUs themselves are busy.
 - **Preemption.** `PreemptType=preempt/qos`: jobs on the `contrib` QOS preempt every regular QOS, and `contrib`
-  runs only on owner partitions. So a job is preempted (requeued from zero) only on a node that has an owner
-  partition: n321 (`l40s-benisty`), n315 (`h200-dds`), n317–318 (`rtx6k-shocher`), n319–320 (`b200-sharir`).
-  n322 and the a100 nodes have none. The lowest-priority QOS goes first (`4d_1g`). **A job longer than about an
-  hour that cannot resume goes to `-p l40s-public,a100-public`** (two 8-epoch trainers restarted from zero
-  three times in four hours on n321, 2026-12-10). `evaluate.py` and `gate_capture.py` resume (`--resume`).
+  runs only on owner partitions. So nearly all preemptions (the job is requeued from zero) happen on a node that
+  has an owner partition: n321 (`l40s-benisty`), n315 (`h200-dds`), n317–318 (`rtx6k-shocher`), n319–320
+  (`b200-sharir`). **The other nodes are rarer, not safe**: `sacct -a -X -D --state=PREEMPTED` for 2026-12-01..10
+  counts one preemption per 14 GPU job-hours on n321, one per 580 on `a100-public` (21 events) and one per 460
+  for `l40s-shared` jobs on n322 (3 events; one job had run 3.6 days); no `contrib` job starts on those nodes at
+  the time, so the cause is not visible to a user. **A job longer than about an hour that cannot resume goes to
+  `-p l40s-public,a100-public`** (two 8-epoch trainers restarted from zero three times in four hours on n321,
+  2026-12-10), and a 78 h job there still has about a 1 in 8 chance of one restart: plan the date with that.
+  `evaluate.py` and `gate_capture.py` resume (`--resume`).
 - **N=128 at 512 px (≈ 41.8k tokens):** a masked (fenced/gated) forward needs h200 (`--mem 96G`,
   the [S,S] mask alone is 7 GB fp32 + 3.5 GB bf16); mask-free arms (paper / question-first layouts,
   `model.generate`) run on the 40 GB A100s. Split the arms across jobs so the h200's single free
@@ -159,7 +163,7 @@ re-reads stored kept sets with `EXTRA="--two-pass --kept-from <eval.csv>..."` an
 | `TIMEOUT` with Elapsed ≈ 2:00:xx | no `--time` | resubmit with `--time` |
 | pending, reason `QOSMaxGRESPerUser` or `QOSMaxJobsPerUserLimit` | QOS slot cap (per user, running + pending) | `scancel` and resubmit on a QOS with FREE > 0 (preflight table; `scontrol update QOS=` is refused since 2026-12); next time count slots before the batch |
 | pending, reason `Resources` or `Priority` | the GPUs are busy, not a cap | wait, or cancel and resubmit with a partition list that has free GPUs |
-| `PREEMPTED` in `sacct -D`, the job back in the queue with `Restarts=N`, reason `BeginTime` | a `contrib` job took the GPU on an owner node (n321, n315, n317–318, n319–320) | cancel while pending and resubmit with `-p l40s-public,a100-public`; nothing to debug in the code |
+| `PREEMPTED` in `sacct -D`, the job back in the queue with `Restarts=N`, reason `BeginTime` | a `contrib` job took the GPU on an owner node (n321, n315, n317–318, n319–320); rarely the same state on a public node (cause not visible) | on an owner node: cancel while pending and resubmit with `-p l40s-public,a100-public`; on a public node: let the requeue run; nothing to debug in the code |
 | `sbatch: error: cli_filter plugin terminated with error` on a CPU wrapper, or `allocation failure` | no `--nodes=1`, or a CPU job outside `cpu-amd` | `--nodes=1`; CPU jobs `-p cpu-amd --qos=4h_0g` |
 | `RuntimeError: No CUDA GPUs are available` within a minute of start, sibling jobs on the same node fine | node GRES hiccup (n314, 2026-09-22, two jobs) | resubmit (a different partition is safest); nothing to debug in the code |
 | CUDA OOM "Tried to allocate 40–50 GiB" inside `scaled_dot_product_attention` on a mask-free long prompt | `sdpa_kernel([EFFICIENT, MATH])` wrapped a forward that has no 4-D mask, so MATH materialised the full [H,S,S] score matrix | restrict the backend context to masked forwards; mask-free forwards use the default (FLASH) path — fixed in probe_hahn / probe_attention / gate_capture 2026-09-22 |
