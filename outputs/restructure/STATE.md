@@ -608,3 +608,12 @@ running and is left to finish as evidence. M1–M4 stay blocked.
      changes `tests/_golden.py` and `80fd6cb` changed the probe goldens' `config.json`, so the suite has not run on
      the combination. Before the commit: rebuild the draft on HEAD, run the suite again (cpu-amd at night, or as
      SIDE on a GPU job), commit only with no chain running.
+
+### 2026-12-10 11:30 R12 — draft rebuilt on HEAD (`draft/r12b`); proof riding on job 349471
+- `outputs/restructure/draft/r12b` = `git archive HEAD` (5655389) + the 12 files of the R12 change set copied from
+  `draft/r12` (1 new: `core/data/video_prep.py`; 11 modified). None of the 12 changed between the first draft's
+  base (1574c70) and HEAD; `diff -rq` of core/ experiments/ tests/ sbatch/ against the working tree lists exactly
+  those 12 (plus the new cell file `m2_internvl_layers.txt`, which is in the working tree only).
+- **Proof:** the whole CPU suite of `draft/r12b` in one process, as the SIDE task of job 349471
+  (`m2_internvl_layers`, a100-public = the goldens' CPU family); output `logs/m2_internvl_layers-349471.side.out`.
+- Commit rule unchanged: only with the suite green and no chain running that started before the commit.

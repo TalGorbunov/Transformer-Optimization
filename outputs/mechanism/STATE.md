@@ -18,10 +18,10 @@ and report) or `inconclusive` (with the reason).
 |---|---|---|---|---|
 | S0 | readers, 32B, selectors, constrained readout: green; M instruments: next | 345419, 345420, 345489, 345897 | `outputs/_scratch/mechanism_s0/` | green so far |
 | M1 | done | 346246, 346247, 346254 | `outputs/mechanism/m1/` | in band: every type with fillers follows the k/N share form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
-| M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim, reported to Tal 2026-12-09 22:30** |
+| M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim; Tal accepted the rewording 2026-12-10** (the law's form holds on both backbones, the preference constant is backbone- and dataset-specific); all-36-module photograph 349471 submitted |
 | M3 | N = 8..64 done; N = 128 pending on the H200 | 346249, 346250; 346253 | `outputs/mechanism/m3/` | **changes the claim**: counting alpha 0.78-1.08 against the needle's 0.46, gated not flat on counting (decay in the count); reported to Tal 2026-12-09 |
 | M4 | done | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | in band on both: Qwen plain alpha 0.02-0.31 (9 of 9 intervals above 0), gated within 0.07 of 0; InternVL (one tile) plain alpha 0.05-0.22 at module 21 (8 of 9 intervals above 0), gated within 0.08 of 0 |
-| B1 | training, epoch 2 of 3; epoch-1 preview done | 344086-88 train; 345502-04 preview | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); full cell after training |
+| B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349458-60 train 8 epochs; 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | preview: direction in band (lift at 8, collapse from 32); verdict after the 8-epoch runs |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | done | 345490 (T/E); 345539-42, 346351, 346442, 347187 | `outputs/mechanism/c1/` | in band on all four: G - P +0.151 / +0.192 (VNBench N=64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64), every interval excludes 0 |
@@ -719,3 +719,54 @@ and report) or `inconclusive` (with the reason).
   and seed). The campaign is stopped for Tal's word on M2; this is the first job to go when it resumes.
 - Also landed: 346281 `r12_tests` green on the R12 draft (restructure STATE). In the queue: 346253 `m3_N128` only
   (pending on the H200 since its preemption at 19:41).
+
+### 2026-12-10 11:30 Tal's word: M2 reworded; B1 gets longer training; campaign resumes
+- **Tal (11:15): "yes to both, reword m2 and run the b1 with more epochs i want it to definitivly nor be
+  undertrained".**
+- **M2, accepted claim:** the share law's FORM holds on both backbones (the evidence share of the frame mass falls
+  as k e^s / (k e^s + N - k); under the gate the filler mass is 0 and the share does not move with N). The
+  preference constant e^s is specific to backbone and dataset (Qwen 1.94 on VNBench and 1.79 on MMReD
+  char_at_frame; InternVL 2.4-2.5 on MMReD and 0.98-1.21 on VNBench at the five photographed modules). "e^s near
+  the 7B's" is dropped. The causal half (M4) holds on InternVL.
+- **M2 follow-up, job 349471 `m2_internvl_layers`** (cell file `sbatch/mechanism/cells/m2_internvl_layers.txt`,
+  5 commands: `experiments/probe_attention.py --res lo --arm plain --layers 0..35`, N = 8..128, the same 180
+  rows): `-p a100-public --qos=12h_4g --time=04:00:00 --mem=72G`; log `logs/m2_internvl_layers-349471.out`;
+  results `outputs/mechanism/m2/photo_reslo_layers/vnbench/planted_N<N>/plain/`. Reading: the largest e^s over
+  the 36 modules against the 7B's largest (3.18 at layer 27). Its SIDE task is the CPU suite of the rebuilt R12
+  draft (restructure STATE).
+- **B1, longer training (so the cell cannot be called undertrained).** The legacy trainer has no resume flag and
+  `legacy/` is read-only, so "more epochs" is three fresh runs: the same recipe and the same 4,800 train rows
+  (2,400 per config, seeds 0 / 1 / 2, constant lr 2e-4), **8 epochs** instead of 3 and **600 val rows** instead of
+  200 (standard error of one val reading 0.020 instead of 0.033). No early stop: the whole 8-point val curve is
+  the evidence. One epoch is 9.5 h, so 8 epochs are about 78 h inside the 4-day wall (9 would leave 8 h of margin).
+  h200-shared is left out of the partition list (346253 was preempted there twice; a requeued trainer restarts
+  from zero).
+
+  | job | wrapper | python script | wall | log | results under |
+  |---|---|---|---|---|---|
+  | 349458 `b1_ep8_s0` | `sbatch/mechanism/b1_train.sbatch` (`SEED=0 LIMIT=2400 EPOCHS=8 VAL_LIMIT=600`) | `legacy/v2/experiments/train.py --no-fence --layout paper` | 4d_1g, 4-00:00:00 | `logs/b1_ep8_s0-349458.out` | `outputs/mechanism/b1_lora/train_ep8/seed0/` |
+  | 349459 `b1_ep8_s1` | same, `SEED=1` | same | same | `logs/b1_ep8_s1-349459.out` | `.../train_ep8/seed1/` |
+  | 349460 `b1_ep8_s2` | same, `SEED=2` | same | same | `logs/b1_ep8_s2-349460.out` | `.../train_ep8/seed2/` |
+
+  Verdict rule for the 8-epoch runs (stated now): "not undertrained" = on every seed the best val epoch is not the
+  last one, or the last two epochs gain less than 0.02 (one standard error) over the best earlier epoch; else the
+  cell stays `inconclusive (undertrained)` and the next step is the full train set on the 7-day QOS (Tal's OK
+  needed for `contrib`).
+- **B1, evaluation of the finished 3-epoch runs** (the adapters on disk: seed 0 = its epoch 1, seeds 1 / 2 =
+  epoch 3; test seq 8..128, all 1,200 rows per split): gives the test ladder at 3 epochs, to set next to the
+  8-epoch ladder.
+
+  | job | wrapper | python script | wall | log | results under |
+  |---|---|---|---|---|---|
+  | 349467 / 349468 / 349469 `b1_ev3_s{0,1,2}` | `sbatch/mechanism/b1_eval.sbatch` (`NLIST="8 16 32 64"`) | `legacy/v2/experiments/evaluate.py --adapter ... --arm plain` | 24h_4g, 16:00:00 | `logs/b1_ev3_s<seed>-<job>.out` | `outputs/mechanism/b1_lora/eval_3ep/seed<seed>/seq_len_<N>_test/` |
+  | 349462 / 349464 / 349466 `b1_ev3_s{0,1,2}_N128` | same (`NLIST=128`) | same | 24h_1g, 14:00:00 | `logs/b1_ev3_s<seed>_N128-<job>.out` | `.../eval_3ep/seed<seed>/seq_len_128_test/` |
+
+  - Preflight before the batch: every GPU busy; free slots 12h_4g 3, 24h_1g 4, 24h_4g 3, 4d_1g 7. Dry-runs read.
+    Command lines verified on the four that started (349458, 349462, 349464, 349466): PASS.
+  - **My error:** I first put the three 8..64 jobs on 12h_4g (349461 / 349463 / 349465, 12:00:00), then saw that
+    on a slow node the four splits take about 10 h, and cancelled them to resubmit with 16 h. Two had started
+    six seconds before the cancel, so their GPUs were given back and the replacements are pending. Nothing was
+    read; a stray `eval_3ep/seed1/seq_len_8_test/runner-349463.log` is left (no run dir).
+  - Cluster change: `scontrol update ... QOS=` on a pending job is now refused ("changes require a new
+    submission"); only time / name / comment can be updated. The skill note is out of date (R15).
+- In the queue as well: 346253 `m3_N128` (pending on the H200).
