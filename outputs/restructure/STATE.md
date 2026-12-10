@@ -55,8 +55,8 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R10 | green (labelled behaviour change; GPU rule restated on the direct check, Tal's option 2) | `1c1113d` | CPU 20/20 green, no golden changed (side task of 345489, n313). GPU A/B 345454: `samples.csv` identical; per-head masses within 2e-3 of the legacy reading at L12 / 16 / 20 / 24; L27 h7, h9 differ by up to 2e-2. Direct check 345797 (same 180 rows, four readings in one forward): against the sdpa kernel's own masses, `core.attention` is within 1.3e-4 on all 50,400 deciding values and is the closer reading on 125 of 125 flagged values (median \|b - k\| 8.9e-06, median \|a - k\| 3.3e-03): the legacy float32 re-rotation was the reading that was off |
 | R11 | green (labelled behaviour change: new probe cells; the legacy cells are byte-equal) | `fe7a6bf` | one job, 345859 (n309), on the final draft bytes. GPU A/B (`legacy/v3` vs the draft, MMReD seq 8, three legacy types, 30 pairs, four arms, 12 with controls): `pairs.csv` 1,620 rows, `logits.csv` 504, `controls.csv` 1,512, all IDENTICAL byte for byte. CPU suite 21/21 after `GOLDEN_UPDATE=1` for `test_probe_golden`; golden diff = the three legacy hahn `config.json` (new flag keys, same values) + two new scenario dirs (`hahn_generic`, `hahn_video_ablate`); no csv of a legacy scenario changed |
 | R12 | green | `4cce6ef` | the whole CPU suite in one process, 24/24, no golden changed, on `draft/r12b` = 5655389 + the 12 files (side task of 349471, n307); working tree byte-equal to the draft on core/ experiments/ tests/ sbatch/lib at the commit; first draft 24/24 (346281) |
-| R13 | green (suite confirmation 350219 queued) | `fa6bc12` | `DRY_RUN=1` on every wrapper over 52 knob settings, HEAD against the patched tree: 90 command lines identical, the diff is the three intended changes; `sbatch --test-only` accepts all 19 headers; new `tests/test_sbatch_common.py` 6/6; evidence in `outputs/restructure/r13_proof/` |
-| R14 | green (suite confirmation 350238 queued) | `f991ecb` | the four stored VNBench `CURVES*.md` regenerate byte-equal (HEAD's script and the new one); `share_law_fit` HEAD == new == stored; `vnbench_fig` csv == stored (HEAD failed at import); `test_metrics` green; evidence in `outputs/restructure/r14_proof/` |
+| R13 | green (suite 25/25, job 350219) | `fa6bc12` | `DRY_RUN=1` on every wrapper over 52 knob settings, HEAD against the patched tree: 90 command lines identical, the diff is the three intended changes; `sbatch --test-only` accepts all 19 headers; new `tests/test_sbatch_common.py` 6/6; evidence in `outputs/restructure/r13_proof/` |
+| R14 | green (suite 25/25, job 350238) | `f991ecb` | the four stored VNBench `CURVES*.md` regenerate byte-equal (HEAD's script and the new one); `share_law_fit` HEAD == new == stored; `vnbench_fig` csv == stored (HEAD failed at import); `test_metrics` green; evidence in `outputs/restructure/r14_proof/` |
 | R15 | committed, **waiting for Tal's review** | `dca2d6f` | docs only (two docstrings and a version string in code); Tal's review is the proof |
 
 ## Log
@@ -717,3 +717,11 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   and that untracked marker file is still on disk).
 - **Part A is complete: R1-R14 green, R15 waiting for review.** Open confirmations: 350219 (`r13_tests`) and 350238
   (`r14_tests`), the whole CPU suite on the R13 and R14 trees, pending on cpu-amd.
+
+### 2026-12-11 01:20 — suite confirmations of R13 and R14: 25/25 both
+- **350219 `r13_tests`** (tree `draft/r13` = `a4f36a0` + R13): COMPLETED 0:0, 12:58 on n306, ended 2026-12-11 00:46;
+  `TESTS PASSED 25/25  FAILED: none` (`outputs/restructure/draft/r13/logs/r13_tests-350219.out`).
+- **350238 `r14_tests`** (tree `draft/r14` = `f4aee6c` + R14): COMPLETED 0:0, 12:20 on n306, ended 00:59;
+  `TESTS PASSED 25/25  FAILED: none` (`outputs/restructure/draft/r14/logs/r14_tests-350238.out`).
+- Both confirmed in `sacct` (a false "finished" notice for 350219 came at 17:33 on 2026-12-10 during a scheduler
+  outage; see the mechanism STATE, 17:45). R1-R14 are green with the full suite; R15 waits for Tal's review.
