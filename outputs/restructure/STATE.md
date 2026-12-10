@@ -56,7 +56,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R11 | green (labelled behaviour change: new probe cells; the legacy cells are byte-equal) | `fe7a6bf` | one job, 345859 (n309), on the final draft bytes. GPU A/B (`legacy/v3` vs the draft, MMReD seq 8, three legacy types, 30 pairs, four arms, 12 with controls): `pairs.csv` 1,620 rows, `logits.csv` 504, `controls.csv` 1,512, all IDENTICAL byte for byte. CPU suite 21/21 after `GOLDEN_UPDATE=1` for `test_probe_golden`; golden diff = the three legacy hahn `config.json` (new flag keys, same values) + two new scenario dirs (`hahn_generic`, `hahn_video_ablate`); no csv of a legacy scenario changed |
 | R12 | green | `4cce6ef` | the whole CPU suite in one process, 24/24, no golden changed, on `draft/r12b` = 5655389 + the 12 files (side task of 349471, n307); working tree byte-equal to the draft on core/ experiments/ tests/ sbatch/lib at the commit; first draft 24/24 (346281) |
 | R13 | green (suite confirmation 350219 queued) | `fa6bc12` | `DRY_RUN=1` on every wrapper over 52 knob settings, HEAD against the patched tree: 90 command lines identical, the diff is the three intended changes; `sbatch --test-only` accepts all 19 headers; new `tests/test_sbatch_common.py` 6/6; evidence in `outputs/restructure/r13_proof/` |
-| R14 | pending | | |
+| R14 | green (suite confirmation 350238 queued) | `f991ecb` | the four stored VNBench `CURVES*.md` regenerate byte-equal (HEAD's script and the new one); `share_law_fit` HEAD == new == stored; `vnbench_fig` csv == stored (HEAD failed at import); `test_metrics` green; evidence in `outputs/restructure/r14_proof/` |
 | R15 | pending | | |
 
 ## Log
@@ -671,3 +671,31 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   skill (smoke_week3, unit_submit, mmred_ladder_submit, diag_submit_tier0, migrate; the `scontrol update` advice;
   owner-node preemption), `data/README.md` lines 52-54, `.gitignore` line 52.
 - Next: R14 (tables).
+
+### 2026-12-10 15:40 R14 — tables, committed (`f991ecb`)
+- Before: `f4aee6c`. Draft `outputs/restructure/draft/r14` (= `git archive f4aee6c` + `r14_proof/r14_patch.py`).
+- What changed:
+  - Removed (byte-equal in `legacy/v3/experiments/`, no importer): `figs/four_walls.py`, `figs/evk_fig.py`,
+    `figs/ladder_fig.py`, `evk_table.py`, `ladder_table.py`, `unit_table.py`.
+  - `experiments/_table_common.py` (new, standard library only, so table scripts do not import torch):
+    `newest_run(cell, holding, pattern)`. Callers: `curve_table.newest_evals`, `share_law_fit.newest_mass_csv`,
+    `figs/vnbench_fig.py`. Left as it is: `pertask_table.newest_per_parent` (it collapses the matches of a glob the
+    caller wrote; a different input) and `decomposition_table.finished_run` (exactly one finished run, else an
+    error).
+  - Found on the way: `figs/vnbench_fig.py` failed at import on HEAD (`newest_eval` no longer exists in
+    `curve_table`; the same in `legacy/v3`). Repaired with `newest_run`.
+  - `core/metrics.py`: `wilson(k, n, z)`, the body of its two former copies; `tests/test_metrics.py` pins five
+    values computed with the legacy function (and z = 1, and n = 0).
+  - `tables/decomposition_table.py --cells` was already added in Part B (`89a797b`).
+- Proof (all on the login node, seconds each; files in `outputs/restructure/r14_proof/`):
+  - `curve_table.py`: `qwen2.5-vl-7b/CURVES.md` (6 cells), `gemma-3-12b/CURVES.md` (2), `internvl3.5-8b/CURVES.md`
+    (2), `internvl3.5-8b/CURVES_LETTERS.md` (4): stored == HEAD's output == the new output, byte for byte.
+    `s3_model/GATED_MODEL.md` (fold globs): HEAD == new (the stored file is older than its newest runs).
+  - `share_law_fit.py`: M2 one-tile root (modules 15 / 21 / 26 / 31 / 35, gated 16 / 64): HEAD == new == stored
+    `m2/SHARE_LAW_vnbench_reslo.md`; default Qwen root: HEAD == new.
+  - `vnbench_fig.py` into a scratch dir: `F_vnbench_collapse.csv` (67 points) == the stored csv.
+  - `tests/test_metrics.py`: ALL OK. No chain job running at the commit.
+- Confirmation queued: **job 350238 `r14_tests`** (whole CPU suite of `draft/r14`, cpu-amd, the wrapper's own
+  header; log `outputs/restructure/draft/r14/logs/r14_tests-350238.out`). 350219 `r13_tests` is still pending too.
+- Left for R15: `README.md` / `CLAUDE.md` §4 name `figs/` and the removed tables.
+- Next: R15 (docs), a separate commit that waits for Tal's review. R1-R14 are done.
