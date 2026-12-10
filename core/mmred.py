@@ -22,7 +22,6 @@ Evidence-label rule (the gate's training labels; NEVER used at inference):
 from __future__ import annotations
 
 import json
-import random
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
@@ -83,26 +82,6 @@ def frames(row: Row, data_root: Path, split_dir: Optional[str] = None) -> List[I
     n = len(row["sequence"])
     root = Path(data_root) / "images" / sd / str(row["qid"])
     return [Image.open(root / f"frame_{i + 1:04d}.png").convert("RGB") for i in range(n)]
-
-
-def stratified_order(rows: Sequence[Row], seed: int) -> List[Row]:
-    """A shuffle that interleaves answer classes. The HF rows arrive sorted so that any head
-    slice is all-zeros (the K0 trap, RESULTS.md 2026-08-09/10); every loader must go through
-    this. Pinned by tests/test_mmred.py::test_stratified_order."""
-    rng = random.Random(seed)
-    groups: Dict[str, List[Row]] = {}
-    for r in rows:
-        groups.setdefault(str(r["answer"]), []).append(r)
-    keys = sorted(groups)
-    rng.shuffle(keys)
-    for k in keys:
-        rng.shuffle(groups[k])
-    out: List[Row] = []
-    while any(groups[k] for k in keys):          # round-robin over classes
-        for k in keys:
-            if groups[k]:
-                out.append(groups[k].pop())
-    return out
 
 
 # ------------------------------------------------------------------ question parsing

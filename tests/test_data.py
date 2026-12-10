@@ -1,7 +1,7 @@
 """CPU tests for the dataset seam (core/data): the Sample/DatasetSpec contract on the MMReD
 adapter — same rows and order as core.mmred.load_split, evidence == evidence_frames, gold
 parity through verify() on the real seq_len_8 test split (skips if the data is not mounted),
-parse/match == core.prompt, stratified_order parity, and the shared ARMS table.
+parse/match == core.prompt, the class-interleaved row order, the numeric coverage split, and the shared ARMS table.
 
 Run: python tests/test_data.py
 """
@@ -19,9 +19,8 @@ if str(_REPO) not in sys.path:
 from core.constants import ROOMS, SEQ_LENS
 from core.data import DATASETS, DEFAULT_DATASET, get_dataset, stratified_order
 from core.data.base import DatasetSpec, Sample
-from core.data.mmred import MMReD
+from core.data.mmred import MMReD, split_by_answer
 from core.mmred import QTYPES, evidence_frames, load_split, states
-from core.mmred import stratified_order as mmred_order
 from core.prompt import ARMS, LAYOUTS, SYSTEM_PROMPT, answer_target, exact_match, parse_answer
 
 DATA_ROOT = _REPO / "data" / "mmred_hf"
@@ -47,7 +46,6 @@ def test_registry():
     assert isinstance(spec, MMReD) and isinstance(spec, DatasetSpec)
     assert DEFAULT_DATASET == "mmred" and set(DATASETS) >= {"mmred"}
     assert list(spec.qtypes) == QTYPES and spec.protocols == ("mmred",)
-    assert spec.has_train and spec.supports_counterfactual
     assert spec.system_prompt == SYSTEM_PROMPT and spec.default_root == "data/mmred_hf"
     try:
         get_dataset("nope")
@@ -126,16 +124,33 @@ def test_parse_match_delegate():
     assert extras["numeric<=16"] == (1.0, 1) and extras["numeric>16"][1] == 0
 
 
-def test_stratified_order_parity():
-    """The generic Sample order equals core.mmred.stratified_order on the same rows and seed."""
+STRATIFIED_HEADS = {       # the first 12 qids of the toy rows below, per seed: the order every stored run's rows came in
+    0: ["2", "62", "53", "16", "60", "52", "32", "63", "57", "31", "64", "50"],
+    7: ["63", "23", "59", "60", "37", "57", "64", "3", "55", "62", "32", "52"],
+}
+
+
+def test_stratified_order():
+    """HF rows arrive answer-sorted (all zeros first); any head slice must mix classes. The order itself is pinned
+    (it was shared with core.mmred.stratified_order until restructure step R12 deleted that twin)."""
     rows = [{"qid": str(i), "answer": "0"} for i in range(50)] + [{"qid": str(50 + i), "answer": "1"} for i in range(10)] \
         + [{"qid": str(60 + i), "answer": "2"} for i in range(5)]
     samples = [Sample(qid=r["qid"], question="q", answer=r["answer"], qtype="t", frame_paths=(), evidence=None, group=r["qid"])
                for r in rows]
-    for seed in (0, 1, 7):
-        assert [s.qid for s in stratified_order(samples, seed)] == [r["qid"] for r in mmred_order(rows, seed)]
+    for seed, head in STRATIFIED_HEADS.items():
+        ordered = stratified_order(samples, seed)
+        assert [s.qid for s in ordered[:12]] == head, seed
+        assert sorted(int(s.qid) for s in ordered) == list(range(65)), "a permutation"
+        assert stratified_order(samples, seed) == ordered, "deterministic in the seed"
     head = [s.answer for s in stratified_order(samples, 0)[:10]]
-    assert len(set(head)) >= 2, head
+    assert len(set(head)) >= 2, f"head slice is single-class: {head}"
+
+
+def test_split_by_answer():
+    rows = [{"qtype": "steps_in_room", "answer": "3"}, {"qtype": "steps_in_room", "answer": "20"},
+            {"qtype": "first_app", "answer": "Kitchen"}, {"qtype": "first_app", "answer": "Garden"}]
+    split = split_by_answer(rows, ["3", "16", "Kitchen", None], threshold=16)
+    assert split["<=16"] == (1.0, 1) and split[">16"] == (0.0, 1)     # only numeric qtypes counted
 
 
 def test_real_split_gold_parity():
@@ -157,9 +172,9 @@ def test_real_split_gold_parity():
         print("  [skip] renders not mounted; frame paths not checked")
 
 
-def test_evidence_only_and_units():
-    """The UNIT baseline's generic reductions on MMReD: evidence_only keeps the evidence frames in
-    order (meta k / m_eff / unit), units() labels every frame pos / neg, bare_question is the question."""
+def test_evidence_only():
+    """The UNIT baseline's generic reduction on MMReD: evidence_only keeps the evidence frames in order
+    (meta k / m_eff / unit)."""
     spec = get_dataset("mmred")
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
@@ -172,15 +187,6 @@ def test_evidence_only_and_units():
         assert spec.evidence_only(s1).frame_paths == (s1.frame_paths[1],)
         none = Sample(**{**s0.__dict__, "evidence": frozenset()})
         assert spec.evidence_only(none) is None and spec.evidence_only(Sample(**{**s0.__dict__, "evidence": None})) is None
-        u = spec.units(root, s0, "frame")
-        assert [(x["uid"], x["kind"], x["m"], x["k"]) for x in u] == [("f00", "pos", 1, 1), ("f01", "neg", 1, 1)]
-        assert u[1]["frame_paths"] == (s0.frame_paths[1],)
-        try:
-            spec.units(root, s0, "clip3_d1")
-            assert False
-        except ValueError:
-            pass
-        assert spec.bare_question(s0) == s0.question
         ex = spec.report_extras([e, spec.evidence_only(s1)], ["1", "5"])
         assert ex["k=1"] == (1.0, 2) and ex["mean_m_eff"] == (1.0, 2) and ex["unit_fallback_rows"] == (0.0, 2)
         assert "k=1" not in spec.report_extras([s0, s1], ["1", "5"]), "no strata without k"

@@ -60,10 +60,12 @@ if str(_REPO) not in sys.path:
 
 from core.data import get_dataset  # noqa: E402
 from core.data.mcq import OPTIONS, lettered  # noqa: E402
+from core.data.video_prep import (  # noqa: E402
+    EASY_MIN_DIST, HERBENCH_CODE, MINERVA_CODE, NEG_MARGIN, UNIT_STEP, parse_herbench_evidence,
+    parse_minerva_evidence, parse_vnbench_evidence, plan_units,
+)
 from core.data.videoqa import (  # noqa: E402
-    EASY_MIN_DIST, HARD_GAP, NEG_MARGIN, UNIT_HALF, UNIT_STEP, UNITS_DIR, HERBENCH_CODE, MINERVA_CODE, N_FRAMES, POOL,
-    VNBENCH_TASKS, evidence_times, frame_dirs, parse_herbench_evidence, parse_minerva_evidence, parse_vnbench_evidence,
-    plan_units, pool_times,
+    N_FRAMES, POOL, UNIT_HALF, UNITS_DIR, VNBENCH_TASKS, evidence_times, frame_dirs, pool_times,
 )
 
 JPEG_QUALITY = 95

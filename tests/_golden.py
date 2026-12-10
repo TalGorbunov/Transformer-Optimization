@@ -45,7 +45,8 @@ for _path in (str(_REPO), str(_REPO / "tests")):
 
 from core.backbones import base as bb  # noqa: E402
 from core.constants import MODEL_ID  # noqa: E402
-from core.data.videoqa import POOL, UNITS_DIR, evidence_times, plan_units, pool_times  # noqa: E402
+from core.data.video_prep import plan_units  # noqa: E402
+from core.data.videoqa import POOL, UNITS_DIR, evidence_times, pool_times  # noqa: E402
 
 GOLDEN_DIR = _REPO / "tests" / "golden"
 FIXTURE_ROWS = GOLDEN_DIR / "fixtures" / "mmred_seq_len_8_test.json"

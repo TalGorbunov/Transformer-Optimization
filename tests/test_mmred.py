@@ -23,7 +23,6 @@ from core.mmred import (
     load_split,
     recompute_answer,
     states,
-    stratified_order,
 )
 
 DATA = _REPO / "data" / "mmred_hf"
@@ -148,17 +147,6 @@ def test_load_split_filters_qtypes():
         assert len(load_split("seq_len_2", "test", root)) == 3
         assert [r["qtype"] for r in load_split("seq_len_2", "test", root, qtypes=["n_empty"])] == ["n_empty"]
         assert len(states(rows[0])) == 2 and set(states(rows[0])[0]["rooms"]) == set(ROOMS)
-
-
-def test_stratified_order():
-    """HF rows arrive answer-sorted (all zeros first); any head slice must mix classes."""
-    rows = [{"qid": i, "answer": "0"} for i in range(50)] + [{"qid": 50 + i, "answer": "1"} for i in range(10)] \
-        + [{"qid": 60 + i, "answer": "2"} for i in range(5)]
-    out = stratified_order(rows, seed=0)
-    assert sorted(r["qid"] for r in out) == list(range(65)), "a permutation"
-    head = [r["answer"] for r in out[:10]]
-    assert len(set(head)) >= 2, f"head slice is single-class: {head}"
-    assert stratified_order(rows, seed=0) == out, "deterministic in the seed"
 
 
 if __name__ == "__main__":

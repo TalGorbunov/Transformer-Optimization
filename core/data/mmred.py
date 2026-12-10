@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 from ..constants import CHARS, NOBODY, ROOMS, SEQ_LENS
-from ..metrics import split_by_answer
 from ..mmred import NUMERIC_QTYPES, QTYPES, evidence_frames, load_split, recompute_answer, states
 from ..prompt import ANSWER_CLOSING, ANSWER_PREFIX, SYSTEM_PROMPT, answer_target, exact_match, parse_answer
 from .base import AnswerForm, DatasetSpec, FlipPair, Sample, evidence_strata
@@ -32,14 +31,31 @@ ANSWER_FORMS = {
 }
 
 
+def accuracy_of(flags: Sequence[bool]) -> Tuple[float, int]:
+    """(accuracy, rows); nan when there are no rows."""
+    count = len(flags)
+    return (float(sum(flags)) / count if count else float("nan"), count)
+
+
+def split_by_answer(rows: Sequence[dict], preds: Sequence[Optional[str]], threshold: int = 16
+                    ) -> Dict[str, Tuple[float, int]]:
+    """For numeric qtypes: accuracy on answers <= threshold vs > threshold (the coverage split of plan §7.2;
+    16 = the largest count in the training lengths). Moved from core.metrics (restructure step R12)."""
+    low: List[bool] = []
+    high: List[bool] = []
+    for row, pred in zip(rows, preds):
+        if row["qtype"] not in NUMERIC_QTYPES:
+            continue
+        gold = str(row["answer"])
+        (low if int(gold) <= threshold else high).append(exact_match(pred, gold))
+    return {f"<={threshold}": accuracy_of(low), f">{threshold}": accuracy_of(high)}
+
+
 class MMReD(DatasetSpec):
     name = "mmred"
     default_root = "data/mmred_hf"
     qtypes = tuple(QTYPES)
-    numeric_qtypes = tuple(NUMERIC_QTYPES)
     protocols = ("mmred",)                 # N is a generator config, not a sampling protocol
-    has_train = True
-    supports_counterfactual = True
     system_prompt = SYSTEM_PROMPT
     answer_prefix = ANSWER_PREFIX
     probe_qtypes = ("steps_in_room",)      # the D2 / D3 cell of the diagnostics

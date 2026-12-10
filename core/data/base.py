@@ -115,10 +115,7 @@ class DatasetSpec(ABC):
     name: str = ""
     default_root: str = ""                 # data/<...> symlink the loader reads by default
     qtypes: Sequence[str] = ()
-    numeric_qtypes: Sequence[str] = ()
     protocols: Sequence[str] = ()          # how a frame count N is realised (MMReD: "mmred")
-    has_train: bool = False
-    supports_counterfactual: bool = False  # probe_hahn re-renders edited frames: MMReD only
     system_prompt: str = ""
     frame_set: Optional[str] = None        # which stored frames the loader reads; None = the dataset has one set
     answer_prefix: str = ""                # assistant text before the answer's first token ("" = the answer opens
@@ -183,23 +180,6 @@ class DatasetSpec(ABC):
                        meta={**sample.meta, "protocol": "evidence", "unit": "frame", "unit_eff": "frame",
                              "k": len(keep), "m_eff": 1.0, "unit_of_frame": list(range(len(keep))),
                              "n_frames": len(keep)})
-
-    def units(self, root: Path, sample: Sample, unit: str = "frame") -> List[Dict[str, Any]]:
-        """Per-unit records for the per-unit detection regime (D): one record per frame of the
-        sample, kind "pos" when it is evidence, else "neg" (the same sequence's other frames).
-        Video datasets override this with their stored clip grids and hard / easy negatives."""
-        if unit != "frame":
-            raise ValueError(f"{self.name}: the only unit is one frame; got {unit!r}")
-        if sample.evidence is None:
-            return []
-        return [{"uid": f"f{t:02d}", "unit": t, "kind": "pos" if t in sample.evidence else "neg", "centre": float(t),
-                 "interval": None, "m": 1, "k": len(sample.evidence), "frame_paths": (p,), "times": [float(t)]}
-                for t, p in enumerate(sample.frame_paths)]
-
-    def bare_question(self, sample: Sample) -> str:
-        """The question as a per-unit judge sees it: the benchmark's words without its answer-format
-        instruction (MCQ datasets add the lettered options). Default: the bare question."""
-        return sample.question
 
     # ---- prompt + scoring (the benchmark's official protocol)
     @abstractmethod
@@ -285,10 +265,10 @@ def evidence_strata(samples: Sequence[Sample], preds: Sequence[Optional[str]],
 
 def stratified_order(samples: Sequence[Sample], seed: int,
                      key: Optional[Callable[[Sample], str]] = None) -> List[Sample]:
-    """Class-interleaved shuffle (round-robin over classes), the same algorithm as
-    core.mmred.stratified_order so both give the same order for the same rows and seed
-    (tests/test_data.py::test_stratified_order_parity). Every loader goes through this:
-    HF rows arrive answer-sorted, so a plain head slice is single-class (the K0 trap)."""
+    """Class-interleaved shuffle (round-robin over classes). Every loader goes through this: HF rows arrive
+    answer-sorted, so a plain head slice is single-class (the K0 trap, RESULTS.md 2026-08-09/10). The one copy
+    since restructure step R12 (core.mmred had a twin); its order is pinned by
+    tests/test_data.py::test_stratified_order."""
     key = key or (lambda s: s.answer)
     rng = random.Random(seed)
     groups: Dict[str, List[Sample]] = {}

@@ -8,17 +8,7 @@ _REPO = Path(__file__).resolve().parents[1]
 if str(_REPO) not in sys.path:
     sys.path.insert(0, str(_REPO))
 
-from core.metrics import bootstrap_ci, split_by_answer
-
-
-ROWS = [{"qtype": "steps_in_room", "answer": "3"}, {"qtype": "steps_in_room", "answer": "20"},
-        {"qtype": "first_app", "answer": "Kitchen"}, {"qtype": "first_app", "answer": "Garden"}]
-PREDS = ["3", "16", "Kitchen", None]
-
-
-def test_split_by_answer():
-    s = split_by_answer(ROWS, PREDS, threshold=16)
-    assert s["<=16"] == (1.0, 1) and s[">16"] == (0.0, 1)     # only numeric qtypes counted
+from core.metrics import bootstrap_ci
 
 
 def test_bootstrap_ci():

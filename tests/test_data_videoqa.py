@@ -22,13 +22,14 @@ from core.data.mcq import (
     HERBENCH_SUFFIX, MINERVA_SUFFIX, VNBENCH_SUFFIX, has_letter, herbench_extract, herbench_prompt, lettered, minerva_extract,
     minerva_prompt, vnbench_extract, vnbench_prompt,
 )
+from core.data.video_prep import (
+    EASY_MIN_DIST, HARD_GAP, NEG_MARGIN, UNIT_STEP, negative_centres, parse_herbench_evidence, parse_hms,
+    parse_minerva_evidence, parse_range, parse_vnbench_evidence, plan_units, unit_grid,
+)
 from core.data.videoqa import (
-    EASY_MIN_DIST, HARD_GAP, HERBENCH_TASKS, MAX_UNIT_FRAMES, MINERVA_SKILLS, N_FRAMES, NEEDLE_DUR, NEG_MARGIN, POOL,
-    UNIT_FALLBACK, UNIT_HALF, UNIT_OFFSETS, UNIT_STEP, UNITS_DIR, VNBENCH_TASKS, HERBench, Minerva, VNBench, evidence_times,
-    frame_dirs, negative_centres, parse_herbench_evidence, parse_hms, parse_minerva_evidence, parse_range,
-    fps_indices, parse_vnbench_evidence, plan_units, plant, planted_margin, pool_times, select_offsets, uniform_indices,
-    uniform_labels,
-    unit_grid,
+    HERBENCH_TASKS, MAX_UNIT_FRAMES, MINERVA_SKILLS, N_FRAMES, NEEDLE_DUR, POOL, UNIT_FALLBACK, UNIT_HALF, UNIT_OFFSETS,
+    UNITS_DIR, VNBENCH_TASKS, HERBench, Minerva, VNBench, evidence_times, fps_indices, frame_dirs, plant, planted_margin,
+    pool_times, select_offsets, uniform_indices, uniform_labels,
 )
 
 # metadata examples copied from the real lite_v2 rows (2026-09-23)
@@ -64,7 +65,7 @@ def test_registry():
         except ValueError:
             pass
     assert h.frame_set == "native" and h.frame_dirs() == ("pool_native", "evidence_native") and frame_dirs("512") == ("pool", "evidence")
-    assert h.split_name("uniform", 256, "test") == "uniform_N256_test" and not h.has_train and not h.supports_counterfactual
+    assert h.split_name("uniform", 256, "test") == "uniform_N256_test"
     assert h.system_prompt is None and set(h.qtypes) == set(HERBENCH_TASKS) and len(h.qtypes) == 12
     assert set(m.qtypes) == set(MINERVA_SKILLS) and "listening" not in m.qtypes
     assert h.split_name("planted", 8, "test") == "planted_N8_test"
@@ -388,7 +389,7 @@ def test_load_synthetic_tree():
 
 def test_evidence_protocol_and_units():
     """The UNIT baseline on the synthetic tree: units.json written by plan_units (no jpgs needed for
-    the loader), evidence_<unit> splits, the frame cap fallback, and the per-unit records."""
+    the loader), evidence_<unit> splits, the frame cap fallback, and the stored units' negatives."""
     spec = get_dataset("herbench")
     with tempfile.TemporaryDirectory() as d:
         root = Path(d)
@@ -421,20 +422,22 @@ def test_evidence_protocol_and_units():
         assert c5.meta["unit_eff"] == "clip5_d1" and c5.n_frames == 40, "40 <= 48: no fallback"
         ex = spec.report_extras(c, ["D", "D"])
         assert ex["k=2-4"] == (1.0, 1) and ex["k>=5"] == (1.0, 1) and ex["unit_fallback_rows"] == (0.5, 2) and ex["mean_m_eff"][1] == 2
-        # per-unit records for regime D, read at a clip: 3 pos + 3 hard + 3 easy, each with 5 frames
-        u = spec.units(root, a, "clip5_d1")
-        assert [x["kind"] for x in u] == ["pos", "hard", "easy"] * 3 and all(x["m"] == 5 and len(x["frame_paths"]) == 5 for x in u)
-        assert u[0]["interval"] == [10.0, 10.0] and u[1]["interval"] is None and u[0]["k"] == 3
-        assert u[1]["centre"] == 10.0 + UNIT_HALF * UNIT_STEP + HARD_GAP and u[1]["frame_paths"][0].parent.name == "u00_hard"
+        # the stored units of the question (units.json): 3 pos + 3 hard + 3 easy, each read as 5 frames at a clip
+        u = spec.units_info(root, a.qid)["units"]
+        assert [x["kind"] for x in u] == ["pos", "hard", "easy"] * 3
+        assert all(len(select_offsets(x, "clip5_d1")) == 5 for x in u)
+        assert u[0]["interval"] == [10.0, 10.0] and u[1]["interval"] is None and u[1]["uid"] == "u00_hard"
+        assert u[1]["centre"] == 10.0 + UNIT_HALF * UNIT_STEP + HARD_GAP
         half = UNIT_HALF * UNIT_STEP
         for x in u:
             if x["kind"] == "easy":
-                assert all(x["centre"] + half <= t - EASY_MIN_DIST or x["centre"] - half >= t + EASY_MIN_DIST for t in (10.0, 25.0, 40.0))
+                assert all(x["centre"] + half <= t - EASY_MIN_DIST or x["centre"] - half >= t + EASY_MIN_DIST
+                           for t in (10.0, 25.0, 40.0))
             if x["kind"] == "hard":
-                assert all(x["centre"] + half <= t - NEG_MARGIN or x["centre"] - half >= t + NEG_MARGIN for t in (10.0, 25.0, 40.0))
-        assert spec.units(root, a, "frame")[0]["frame_paths"][0].name == "frame_05.jpg"
-        assert spec.units(root, spec.load(root, "uniform_N8_test")[1], "frame") == [], "RLPC has no units"
-        assert spec.bare_question(a) == "How many?\n" + "\n".join(rows[0]["choices"])
+                assert all(x["centre"] + half <= t - NEG_MARGIN or x["centre"] - half >= t + NEG_MARGIN
+                           for t in (10.0, 25.0, 40.0))
+        assert select_offsets(u[0], "frame")[0][2].name == "frame_05.jpg"
+        assert spec.units_info(root, spec.load(root, "uniform_N8_test")[1].qid) is None, "RLPC has no units"
         # evidence_only (the generic one-frame reduction) agrees with the stored unit "frame" on times
         pl = spec.load(root, "planted_N8_test")[0]
         eo = spec.evidence_only(pl)
@@ -509,13 +512,13 @@ def test_vnbench_rows_and_tree():
         assert c.n_frames == 2 and c.meta["times"] == [1.5, 4.5] and c.evidence == frozenset({0, 1}) and c.meta["k"] == 2
         assert r.n_frames == 1 and r.meta["times"] == [1.5] and r.qtype == "ret_insert1"
         assert spec.question_text(c) == _ref_vnbench_prompt({"question": c.question, "options": [2, 3, 6, 5]})
-        assert spec.bare_question(c) == c.question + "\nA. 2\nB. 3\nC. 6\nD. 5"
         assert spec.answer_target(c) == "A" and spec.match(spec.parse("A."), c) and not spec.match(spec.parse("B"), c)
         c5 = spec.load(root, "evidence_clip5_d1_test")[0]
         assert c5.n_frames == 6 and c5.meta["m_eff"] == 3.0 and c5.meta["times"] == [1.0, 1.5, 2.0, 4.0, 4.5, 5.0]
         assert spec.load(root, "evidence_clip3_d1_test")[0].n_frames == 2, "clip3_d1 (offsets -2, 0, 2) on a 1 s range = the frame unit"
-        units = spec.units(root, c, "frame")
-        assert units[0]["kind"] == "pos" and units[0]["interval"] == [1.0, 2.0] and units[0]["centre"] == 1.5 and units[0]["k"] == 2
+        units = spec.units_info(root, c.qid)
+        assert units["units"][0]["kind"] == "pos" and units["units"][0]["interval"] == [1.0, 2.0]
+        assert units["units"][0]["centre"] == 1.5 and units["k"] == 2
         ex = spec.report_extras([c, r], ["A", "A"])
         assert ex["k=1"] == (1.0, 1) and ex["k=2-4"] == (1.0, 1) and ex["letter_prior_baseline"] == (1.0, 2)
 
