@@ -697,3 +697,25 @@ and report) or `inconclusive` (with the reason).
     probe still shows the decay with N and its removal by the gate.
 - The campaign stays stopped on M2 (reported 22:30, no answer yet). In the queue: 344086-88 (B1), 346253
   `m3_N128`, 346281 `r12_tests` (both pending).
+
+### 2026-12-10 04:00 B1 training finished on all three seeds; evaluation not submitted (campaign stopped on M2)
+- **344086 / 344087 / 344088 `b1_train_s{0,1,2}`: COMPLETED** (1-04:53:46 on n322, 1-05:10:16 and 1-05:05:27 on
+  n321). Run dirs `outputs/mechanism/b1_lora/train/seed{0,1,2}/20261208_21*_paper_nofence_none/` (4,800 train rows
+  of seq 8 + 16, 200 val rows, 3 epochs).
+
+  | seed | val epoch 1 | val epoch 2 | val epoch 3 | train loss (3 epochs) | adapter on disk |
+  |---|---|---|---|---|---|
+  | 0 | 0.645 | 0.630 | 0.640 | 0.091 / 0.063 / 0.054 | epoch 1 (the best; later epochs did not overwrite it) |
+  | 1 | 0.570 | 0.675 | 0.690 | 0.089 / 0.067 / 0.055 | epoch 3 |
+  | 2 | 0.635 | 0.630 | 0.675 | 0.091 / 0.068 / 0.056 | epoch 3 |
+  | mean | 0.617 | 0.645 | 0.668 | | |
+
+- **The undertraining rule (recorded 2026-12-08: val still rising at epoch 3 => `inconclusive (undertrained)`)
+  is close to firing.** Two of three seeds have their best epoch last and the mean rises by 0.023 in the last
+  epoch; one val accuracy on 200 rows has a standard error of about 0.033, so no single last-epoch gain
+  (+0.010 / +0.015 / +0.045) is outside noise. The verdict is left open until the test evaluation; it is flagged
+  to Tal with the option of two more epochs.
+- **Not submitted:** the full evaluation (`sbatch/mechanism/b1_eval.sbatch`, test seq 8..128, 1,200 rows per split
+  and seed). The campaign is stopped for Tal's word on M2; this is the first job to go when it resumes.
+- Also landed: 346281 `r12_tests` green on the R12 draft (restructure STATE). In the queue: 346253 `m3_N128` only
+  (pending on the H200 since its preemption at 19:41).

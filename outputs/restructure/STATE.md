@@ -598,3 +598,13 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   CPU suite of the draft (24 files, one process). cpu-amd starves in daytime; it is expected to run tonight.
 - Not committed before the running Part B chains finish: they import `core/` from the working tree command by
   command, and R12 changes modules they have loaded.
+
+### 2026-12-10 04:00 R12 — proof job green on the draft; not committed
+- **346281 `r12_tests`: COMPLETED (0:14:36, n307), `TESTS PASSED 24/24  FAILED: none`** on the draft tree
+  `outputs/restructure/draft/r12` (log `logs/r12_tests-346281.out`).
+- Not committed, for two reasons:
+  1. Part B is stopped for Tal's word on M2 (mechanism STATE, 2026-12-09 22:30); a stop covers Part A too.
+  2. The draft was built before `80fd6cb` (probes `--res`). The two change sets touch disjoint files, but R12
+     changes `tests/_golden.py` and `80fd6cb` changed the probe goldens' `config.json`, so the suite has not run on
+     the combination. Before the commit: rebuild the draft on HEAD, run the suite again (cpu-amd at night, or as
+     SIDE on a GPU job), commit only with no chain running.
