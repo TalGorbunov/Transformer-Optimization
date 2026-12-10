@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=b1_eval
-#SBATCH --partition=l40s-shared
+#SBATCH --partition=l40s-public,a100-public
+#SBATCH --nodes=1
 #SBATCH --qos=24h_1g
 #SBATCH --time=12:00:00
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --output=logs/%x-%j.out
+# Partition: only nodes without an owner partition (n322 and the a100 nodes). On n321 the owners' contrib jobs
+# preempt ours, and this python cannot resume: two 8-epoch trainers restarted from zero three times (2026-12-10).
 # MECHANISM cell B1 (outputs/mechanism/CAMPAIGN_BRIEF.md): a plain-LoRA adapter from b1_train.sbatch read on the
 # official test splits in the paper's layout (--arm plain), one split after another in one job. --adapter was
 # retired from the root on 2026-10-20: legacy/v2/experiments/evaluate.py --adapter. That script writes eval.csv

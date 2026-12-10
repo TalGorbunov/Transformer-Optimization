@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=gate_capture
 #SBATCH --partition=l40s-shared
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=03:00:00
 #SBATCH --gres=gpu:1
@@ -22,8 +23,8 @@ if [ "$DATASET" = "mmred" ]; then
   OUTPUT="${OUTPUT:-outputs/diag/gate/N${CONFIG#seq_len_}_${SPLITNAME}/${ARM}}"
 else
   PROTOCOL="${PROTOCOL:-planted}"; N="${N:-16}"; SPLITNAME="${SPLIT:-test}"
-  case "$DATASET" in herbench) ROOT=data/herbench_v2;; minerva) ROOT=data/minerva;; *) echo "unknown DATASET $DATASET"; exit 2;; esac
-  stage_video "$ROOT"
+  ROOT="$(dataset_root "$DATASET")" || exit 2
+  stage_video "$ROOT" "${FRAME_SET:-native}"
   DATA_ARGS=(--protocol "$PROTOCOL" --n-frames "$N" --split "$SPLITNAME")
   OUTPUT="${OUTPUT:-outputs/scaleup/${DATASET}/${BACKBONE}/s2_gate/${PROTOCOL}_N${N}/${ARM}}"
 fi

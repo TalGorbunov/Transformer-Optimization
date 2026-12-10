@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=gate_fit
-#SBATCH --partition=l40s-shared
+#SBATCH --partition=cpu-amd
+#SBATCH --nodes=1
 #SBATCH --qos=4h_0g
 #SBATCH --time=02:00:00
 #SBATCH --cpus-per-task=8

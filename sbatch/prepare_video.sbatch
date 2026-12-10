@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=prepare_video
-#SBATCH --partition=l40s-shared
+#SBATCH --partition=cpu-amd
+#SBATCH --nodes=1
 #SBATCH --qos=4h_0g
 #SBATCH --time=04:00:00
 #SBATCH --cpus-per-task=8
@@ -12,7 +13,7 @@
 #   FRAME_SET (native|512)  POOL LIMIT (frames smoke) KEEP_PARTS (1) MAX_FAILED (undecodable videos tolerated) EXTRA OUTPUT
 # Submit:
 #   SLURM_SUBMIT_DIR=$PWD DRY_RUN=1 bash sbatch/prepare_video.sbatch
-#   sbatch -p l40s-shared --qos=4h_0g --time=04:00:00 --export=ALL,DATASET=herbench,STAGES="videos frames tar verify" sbatch/prepare_video.sbatch
+#   sbatch --export=ALL,DATASET=herbench,STAGES="videos frames tar verify" sbatch/prepare_video.sbatch
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 DATASET="${DATASET:-herbench}"
 read -r -a STAGE_ARR <<< "${STAGES:-frames tar verify}"

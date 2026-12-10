@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=b1_train
-#SBATCH --partition=l40s-shared
+#SBATCH --partition=l40s-public,a100-public
+#SBATCH --nodes=1
 #SBATCH --qos=4d_1g
 #SBATCH --time=48:00:00
 #SBATCH --gres=gpu:1
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=48G
 #SBATCH --output=logs/%x-%j.out
+# Partition: only nodes without an owner partition (n322 and the a100 nodes). On n321 the owners' contrib jobs
+# preempt ours, and this python cannot resume: two 8-epoch trainers restarted from zero three times (2026-12-10).
 # MECHANISM cell B1 (outputs/mechanism/CAMPAIGN_BRIEF.md): plain LoRA SFT on official MMReD, train seq_len <= 16,
 # the paper's layout, no fence, no gate. The trainer was retired from the root on 2026-10-20 and runs from the
 # frozen copy: legacy/v2/experiments/train.py --no-fence --layout paper (P2 recipe: r 8, alpha 32, lr 2e-4).

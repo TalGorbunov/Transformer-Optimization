@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=prepare_data
-#SBATCH --partition=l40s-shared
+#SBATCH --partition=cpu-amd
+#SBATCH --nodes=1
 #SBATCH --qos=4h_0g
 #SBATCH --time=04:00:00
 #SBATCH --cpus-per-task=8
@@ -20,7 +21,7 @@ CONFIG="${CONFIG:-seq_len_8}"; SPLIT="${SPLIT:-val}"
 if [ "${VERIFY_N:-0}" != "0" ]; then
     OUTPUT="${OUTPUT:-outputs/port/prepare_verify/$(date +%Y%m%d_%H%M%S)_${CONFIG}_${SPLIT}}"
     run_logged "$OUTPUT" python -u experiments/prepare_data.py --config "$CONFIG" --split "$SPLIT" \
-        --verify-against data/mmred_hf --verify-n "$VERIFY_N" --out "$OUTPUT/tree" \
+        --verify-against "$(dataset_root mmred)" --verify-n "$VERIFY_N" --out "$OUTPUT/tree" \
         --workers "${WORKERS:-${SLURM_CPUS_PER_TASK:-8}}" ${EXTRA:-}
 else
     OUTPUT="${OUTPUT:-outputs/prepare/${CONFIG}_${SPLIT}/$(date +%Y%m%d_%H%M%S)_${SLURM_JOB_ID:-local}}"

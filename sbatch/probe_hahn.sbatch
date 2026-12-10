@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=probe_hahn
 #SBATCH --partition=l40s-shared
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=04:00:00
 #SBATCH --gres=gpu:1

@@ -21,7 +21,7 @@
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 SIDE_A="${SIDE_A:-legacy/v3}"; SIDE_B="${SIDE_B:-.}"
 OUT_BASE="${OUT_BASE:-outputs/restructure/parity_attention/$(date +%Y%m%d_%H%M%S)_${SLURM_JOB_ID:-local}}"
-ARGS=(--dataset vnbench --data-root data/vnbench --protocol planted --n-frames "${N:-64}" --arm plain
+ARGS=(--dataset vnbench --data-root "$(dataset_root vnbench)" --protocol planted --n-frames "${N:-64}" --arm plain
       --max-pixels 151200 --limit "${LIMIT:-20}")
 for SIDE in A B; do
   if [ "$SIDE" = A ]; then CODE="$SIDE_A"; else CODE="$SIDE_B"; fi

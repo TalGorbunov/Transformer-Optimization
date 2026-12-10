@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=scaleup
 #SBATCH --partition=l40s-shared
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=08:00:00
 #SBATCH --gres=gpu:1
@@ -22,14 +23,18 @@
 #   FRAME_SET (native|512)  MAX_PIXELS (processor cap; empty = default)  FAST (1 = batched fenced path)  CHUNK_TOKENS
 #   OUT_BASE (smokes: outputs/_scratch/...)  STAGE_DATA (1 = copy tarballs to the node NVMe)  ARM  PROTOCOL (planted|isolated|uniform)  QTYPES ("" = all tasks)  NLIST ("8 16 32 64")  PER_QTYPE (50; 0 = all rows)  MAX_NEW (8)  MAX_SEQ (60000)  EXTRA
 # Masked forwards (fenced arms, gated) at N=128 go to h200-shared (~40k tokens); mask-free cells fit the 40 GB A100s.
-# Submit (see sbatch/scaleup_submit.sh for the wave):
+# Submit (the wave scripts are kept in legacy/v3/sbatch/scaleup_submit*.sh):
 #   sbatch -p a100-public --qos=12h_4g --time=06:00:00 --export=ALL,DATASET=herbench,STAGE=s1,ARM=plain,NLIST="8 16 32 64" sbatch/scaleup_cells.sbatch
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 DATASET="${DATASET:-herbench}"; BACKBONE="${BACKBONE:-qwen2.5-vl-7b}"; STAGE="${STAGE:-s1}"; ARM="${ARM:-plain}"
 PROTOCOL="${PROTOCOL:-planted}"; PER_QTYPE="${PER_QTYPE:-50}"
 read -r -a NARR <<< "${NLIST:-8 16 32 64}"
-case "$DATASET" in herbench) ROOT=data/herbench_v2;; minerva) ROOT=data/minerva;; vnbench) ROOT=data/vnbench;; vnbench4) ROOT=data/vnbench_4try;; *) echo "unknown DATASET $DATASET"; exit 2;; esac
-_CELL_STAGE="$STAGE"; STAGE="${STAGE_DATA:-1}"; stage_video "$ROOT"; STAGE="$_CELL_STAGE"   # STAGE names the cell here; common.sh reads STAGE=1 as "copy to NVMe"
+ROOT="$(dataset_root "$DATASET")" || exit 2
+# STAGE names the cell here; common.sh reads STAGE=1 as "copy to NVMe"
+_CELL_STAGE="$STAGE"
+STAGE="${STAGE_DATA:-1}"
+stage_video "$ROOT" "${FRAME_SET:-native}"
+STAGE="$_CELL_STAGE"
 QT_ARGS=(); if [ -n "${QTYPES:-}" ]; then read -r -a QT <<< "$QTYPES"; QT_ARGS=(--qtypes "${QT[@]}"); fi
 PQ_ARGS=(); [ "$PER_QTYPE" != "0" ] && PQ_ARGS=(--per-qtype "$PER_QTYPE")
 RES_ARGS=(${FRAME_SET:+--frame-set "$FRAME_SET"} ${MAX_PIXELS:+--max-pixels "$MAX_PIXELS"})

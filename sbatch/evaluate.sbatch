@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=evaluate
 #SBATCH --partition=l40s-shared
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=04:00:00
 #SBATCH --gres=gpu:1
@@ -9,7 +10,7 @@
 #SBATCH --output=logs/%x-%j.out
 # experiments/evaluate.py on one official split (frozen model; layouts; fence; oracle or fitted gate; two-pass read).
 # Anchors: SPLIT=seq_len_8_test ARM=plain -> 618/1200 = 0.515 (jobs 156676, 159293); the MMReD two-pass ladder goes
-#   through sbatch/mmred_ladder_submit.sh (ARM=gated FAST=1 EXTRA="--two-pass ...": O 0.63 / G 0.56 at seq 8).
+#   through legacy/v3/sbatch/mmred_ladder_submit.sh (ARM=gated FAST=1 EXTRA="--two-pass ...": O 0.63 / G 0.56 at seq 8).
 # Knobs (env; no commas; lists via files): DATASET (mmred|herbench|minerva|vnbench|vnbench4) BACKBONE (qwen2.5-vl-7b)
 #   MMReD: SPLIT (seq_len_8_test)   video: PROTOCOL (planted|uniform) N (16) SPLIT (test)
 #   QTYPES_FILE QIDS_FILE ARM (replaces LAYOUT/FENCE/GATE) LAYOUT FENCE (1) GATE (none|oracle)
@@ -26,8 +27,8 @@ if [ "$DATASET" = "mmred" ]; then
   OUTPUT="${OUTPUT:-outputs/port/evaluate/${SPLIT}/$(date +%Y%m%d_%H%M%S)_${SLURM_JOB_ID:-local}}"
 else
   PROTOCOL="${PROTOCOL:-planted}"; N="${N:-16}"; SPLITNAME="${SPLIT:-test}"
-  case "$DATASET" in herbench) ROOT=data/herbench_v2;; minerva) ROOT=data/minerva;; vnbench) ROOT=data/vnbench;; vnbench4) ROOT=data/vnbench_4try;; *) echo "unknown DATASET $DATASET"; exit 2;; esac
-  stage_video "$ROOT"
+  ROOT="$(dataset_root "$DATASET")" || exit 2
+  stage_video "$ROOT" "${FRAME_SET:-native}"
   DATA_ARGS=(--protocol "$PROTOCOL" --n-frames "$N" --split "$SPLITNAME")
   OUTPUT="${OUTPUT:-outputs/scaleup/${DATASET}/${BACKBONE}/s1_eval/${PROTOCOL}_N${N}/$(date +%Y%m%d_%H%M%S)_${SLURM_JOB_ID:-local}}"
 fi

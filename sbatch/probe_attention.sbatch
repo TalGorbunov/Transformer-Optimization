@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=probe_attn
 #SBATCH --partition=l40s-shared
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=03:00:00
 #SBATCH --gres=gpu:1
@@ -43,8 +44,8 @@ if [ "$DATASET" = "mmred" ]; then
       "${COMMON[@]}" --output "$OUTPUT"
 else
   BACKBONE="${BACKBONE:-qwen2.5-vl-7b}"; PROTOCOL="${PROTOCOL:-planted}"
-  case "$DATASET" in herbench) ROOT=data/herbench_v2;; minerva) ROOT=data/minerva;; vnbench) ROOT=data/vnbench;; *) echo "unknown DATASET $DATASET"; exit 2;; esac
-  STAGE="${STAGE_DATA:-1}" stage_video "$ROOT"
+  ROOT="$(dataset_root "$DATASET")" || exit 2
+  STAGE="${STAGE_DATA:-1}" stage_video "$ROOT" native
   RTAG="native${MAX_PIXELS:+_mp$MAX_PIXELS}"
   read -r -a NARR <<< "${NLIST:-8 16 32 64 128}"
   for N in "${NARR[@]}"; do

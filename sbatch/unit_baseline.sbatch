@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=unit
 #SBATCH --partition=l40s-shared
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=06:00:00
 #SBATCH --gres=gpu:1
@@ -19,7 +20,7 @@
 #   MMReD: SPLIT (seq_len_8_test)   video T: PROTOCOL (uniform) N (8)   MAX_NEW (8)  EXTRA  STAGE_DATA (0)
 #   OUT_BASE (default outputs/scaleup/<dataset>/<backbone>/s1u_unit; smokes go to outputs/_scratch/unit_smoke/<dataset>)
 # Units are read from /rg (units_native/ is not tarred); MMReD frames are staged as usual.
-# Submit (see sbatch/unit_submit.sh for the wave):
+# Submit (the wave script is kept in legacy/v3/sbatch/unit_submit.sh):
 #   sbatch -p l40s-shared --qos=12h_4g --time=04:00:00 --export=ALL,DATASET=herbench,REGIME=E,UNITS="frame clip5_d1",RES=hi,QIDS_FILE=sbatch/lib/splits/qids_herbench_native582.txt sbatch/unit_baseline.sbatch
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 export TORCHINDUCTOR_COMPILE_THREADS=1   # no inductor worker pool: its atexit shutdown hung 300 s after every chained stage (smoke 175166, 2026-10-10)
@@ -34,7 +35,7 @@ if [ "$DATASET" = "mmred" ]; then
   stage_split "$SPLIT"
   DATA_ARGS=(--config "$CONFIG" --split "$SPLITNAME"); TAG="$CONFIG"
 else
-  case "$DATASET" in herbench) ROOT=data/herbench_v2;; minerva) ROOT=data/minerva;; vnbench) ROOT=data/vnbench;; *) echo "unknown DATASET $DATASET"; exit 2;; esac
+  ROOT="$(dataset_root "$DATASET")" || exit 2
   STAGE="${STAGE_DATA:-0}" stage_video "$ROOT"
   DATA_ARGS=(--protocol "${PROTOCOL:-uniform}" --n-frames "${N:-8}" --split test); TAG="${PROTOCOL:-uniform}_N${N:-8}"
 fi

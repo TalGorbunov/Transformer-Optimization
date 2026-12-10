@@ -2,11 +2,13 @@
 #   source "$SLURM_SUBMIT_DIR/sbatch/lib/common.sh"
 # Provides:
 #   - repo-root cd + .venv activation + standard env exports
-#   - run_logged <output_root> <cmd...>: DRY_RUN=1 support, tee into <output_root>/runner-<jobid>.log
-#     (logs/ must never be the only copy of stdout)
+#   - run_logged <output_root> <cmd...>: DRY_RUN=1 support (prints the command, creates nothing), tee into
+#     <output_root>/runner-<jobid>.log (logs/ must never be the only copy of stdout)
+#   - dataset_root <dataset>: the data/<...> symlink a dataset is read from (the one copy of that rule in sbatch/)
 #   - stage_split <split>: copy one benchmark split's tarball to the node-local NVMe ($TMPDIR) and
 #     export DATA_ROOT so scripts read frames locally (per-split tarballs are written by
 #     experiments/prepare_data.py next to the extracted tree). No-op if already staged.
+#   - stage_video <dataset_root> [frame_set]: the same for one stored frame set of a video benchmark
 #   - start_side / finish_side: the SIDE knob (a CPU command line run on a GPU job's spare cores)
 # Twin: legacy/v1/slurm/lib/common.sh (minus the park-era ROOTS_INLENGTH list).
 
@@ -25,20 +27,36 @@ export TORCHINDUCTOR_COMPILE_THREADS=1            # nothing here torch.compiles;
 run_logged() {
     local out="$1"
     shift
-    mkdir -p "$out"
     echo "[run_logged] output_root=$out"
     echo "[run_logged] cmd: $*"
     if [ "${DRY_RUN:-0}" = "1" ]; then
         echo "[DRY_RUN] not executing"
         return 0
     fi
+    mkdir -p "$out"                               # after the dry-run exit: a dry-run leaves no empty output root
     "$@" 2>&1 | tee "$out/runner-${SLURM_JOB_ID:-local}.log"
+}
+
+# dataset_root <dataset>: prints the data/<...> symlink the dataset is read from; status 2 for an unknown name.
+# The source of this table is DatasetSpec.default_root (core/data); tests/test_sbatch_common.py fails when the two
+# differ. It is a shell table and not `python -c`, because a python start costs minutes when /home is loaded and
+# staging needs the root before any python runs.
+dataset_root() {
+    case "$1" in
+        mmred) echo data/mmred_hf ;;
+        herbench) echo data/herbench_v2 ;;
+        minerva) echo data/minerva ;;
+        vnbench) echo data/vnbench ;;
+        vnbench4) echo data/vnbench_4try ;;
+        *) echo "unknown DATASET $1" >&2
+           return 2 ;;
+    esac
 }
 
 # stage_split seq_len_8_train   -> $TMPDIR/mmred/images/seq_len_8_train (+ json/ next to it)
 stage_split() {
     local split="$1"
-    local src="${DATA_SRC:-data/mmred_hf}"
+    local src="${DATA_SRC:-$(dataset_root mmred)}"
     local dst="${TMPDIR:-/scratch/tmp/$UID}/mmred"
     if [ "${STAGE:-1}" != "1" ] || [ -z "${TMPDIR:-}" ]; then
         export DATA_ROOT="$src"; echo "[stage_split] not staging; DATA_ROOT=$DATA_ROOT"; return 0
@@ -58,18 +76,24 @@ stage_split() {
     echo "[stage_split] DATA_ROOT=$DATA_ROOT ($(find "$dst/images/$split" -type f | wc -l) files)"
 }
 
-# stage_video <dataset_root>: the video-benchmark twin of stage_split. Copies json/ and untars
-# pool.tar + evidence.tar (written by experiments/prepare_video.py --stage tar) onto the node's
-# NVMe, exports DATA_ROOT. STAGE=0 or no TMPDIR -> DATA_ROOT=<dataset_root> (read from /rg).
+# stage_video <dataset_root> [frame_set]: the video-benchmark twin of stage_split. Copies json/ and untars the two
+# tarballs of ONE stored frame set (written by experiments/prepare_video.py --stage tar) onto the node's NVMe,
+# exports DATA_ROOT. frame_set is the set the job reads (--frame-set; default native, the specs' default). Its
+# directories follow core.data.videoqa.frame_dirs: "512" is pool/ + evidence/, every other set pool_<set>/ +
+# evidence_<set>/ (pinned by tests/test_sbatch_common.py). Until 2026-12-10 this staged the "512" tarballs whatever
+# the job read. STAGE=0, no TMPDIR or a missing tarball -> DATA_ROOT=<dataset_root> (read from /rg).
 stage_video() {
-  local src="$1" dst
+  local src="$1" frame_set="${2:-native}" suffix="" dst
+  if [ "$frame_set" != "512" ]; then
+    suffix="_$frame_set"
+  fi
   dst="${TMPDIR:-}/$(basename "$(readlink -f "$src")")"
   if [ "${STAGE:-1}" != "1" ] || [ -z "${TMPDIR:-}" ]; then
     export DATA_ROOT="$src"; echo "[stage_video] not staging; DATA_ROOT=$DATA_ROOT"; return 0
   fi
   mkdir -p "$dst/json"; cp "$src"/json/*.json "$dst/json/"
   local t
-  for t in pool evidence; do
+  for t in "pool$suffix" "evidence$suffix"; do
     if [ ! -f "$dst/$t/.staged" ]; then
       if [ -f "$src/$t.tar" ]; then
         echo "[stage_video] $src/$t.tar -> $dst/"; tar -xf "$src/$t.tar" -C "$dst" && touch "$dst/$t/.staged"

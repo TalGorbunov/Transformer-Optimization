@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 #SBATCH --job-name=parity
 #SBATCH --partition=a100-public
+#SBATCH --nodes=1
 #SBATCH --qos=12h_4g
 #SBATCH --time=04:00:00
 #SBATCH --gres=gpu:1
@@ -28,8 +29,9 @@ VN=outputs/scaleup/vnbench/qwen2.5-vl-7b
 MM=outputs/scaleup/mmred/qwen2.5-vl-7b
 QIDS_MMRED=sbatch/lib/splits/qids_parity_mmred_seq8.txt
 QIDS_VNBENCH=sbatch/lib/splits/qids_parity_vnbench_foldA.txt
-VN_ARGS=(--dataset vnbench --data-root data/vnbench --protocol planted --n-frames 64 --split test --arm gated --fast
-         --two-pass --max-pixels 151200 --max-new-tokens 8 --max-seq-tokens 60000 --qids-file "$QIDS_VNBENCH")
+VN_ARGS=(--dataset vnbench --data-root "$(dataset_root vnbench)" --protocol planted --n-frames 64 --split test
+         --arm gated --fast --two-pass --max-pixels 151200 --max-new-tokens 8 --max-seq-tokens 60000
+         --qids-file "$QIDS_VNBENCH")
 mkdir -p "$OUT_BASE"
 status=0
 for CELL in "${CELL_LIST[@]}"; do

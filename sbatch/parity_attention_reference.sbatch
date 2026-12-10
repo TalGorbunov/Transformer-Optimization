@@ -21,7 +21,8 @@
 #   sbatch --nodes=1 -p a100-public --qos=12h_4g --time=01:30:00 sbatch/parity_attention_reference.sbatch
 source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 OUT_BASE="${OUT_BASE:-outputs/restructure/attention_reference/$(date +%Y%m%d_%H%M%S)_${SLURM_JOB_ID:-local}}"
-run_logged "$OUT_BASE" python -u sbatch/lib/attention_reference.py --dataset vnbench --data-root data/vnbench \
+run_logged "$OUT_BASE" python -u sbatch/lib/attention_reference.py --dataset vnbench \
+    --data-root "$(dataset_root vnbench)" \
     --protocol planted --n-frames "${N:-64}" --max-pixels 151200 --limit "${LIMIT:-20}" --output "$OUT_BASE"
 [ "${DRY_RUN:-0}" = "1" ] && exit 0
 RUN_DIR="$(ls -d "$OUT_BASE"/*/ | head -1)"

@@ -30,15 +30,16 @@ source "${SLURM_SUBMIT_DIR:-.}/sbatch/lib/common.sh"
 export MPLCONFIGDIR="${TMPDIR:-/tmp}/mpl_$$"       # flip cells render with matplotlib: no font-cache lock on NFS
 COMMANDS="${COMMANDS:?COMMANDS=<cell file under sbatch/mechanism/cells/> is required}"
 export OUT_BASE="${OUT_BASE:-outputs/mechanism}"
-export MMRED_ROOT=data/mmred_hf
+MMRED_SOURCE="$(dataset_root mmred)"
+export MMRED_ROOT="$MMRED_SOURCE"
 read -r -a SPLITS <<< "${MMRED_SPLITS:-}"
 STAGED_ALL=1
 for split in "${SPLITS[@]}"; do
   stage_split "$split"
-  [ "$DATA_ROOT" = "data/mmred_hf" ] && STAGED_ALL=0     # one split without a tarball: every split is read from /rg
+  [ "$DATA_ROOT" = "$MMRED_SOURCE" ] && STAGED_ALL=0     # one split without a tarball: every split is read from /rg
 done
 if [ "${#SPLITS[@]}" -gt 0 ] && [ "$STAGED_ALL" = "1" ]; then MMRED_ROOT="$DATA_ROOT"; fi
-STAGE="${VNBENCH_STAGE:-0}" stage_video data/vnbench
+STAGE="${VNBENCH_STAGE:-0}" stage_video "$(dataset_root vnbench)" native
 export VNBENCH_ROOT="$DATA_ROOT"
 echo "[chain] COMMANDS=$COMMANDS MMRED_ROOT=$MMRED_ROOT VNBENCH_ROOT=$VNBENCH_ROOT OUT_BASE=$OUT_BASE"
 REUSE_ARGS=(); [ "${REUSE_MODEL:-1}" = "1" ] && REUSE_ARGS=(--reuse-model)
