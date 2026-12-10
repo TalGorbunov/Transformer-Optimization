@@ -770,3 +770,15 @@ and report) or `inconclusive` (with the reason).
   - Cluster change: `scontrol update ... QOS=` on a pending job is now refused ("changes require a new
     submission"); only time / name / comment can be updated. The skill note is out of date (R15).
 - In the queue as well: 346253 `m3_N128` (pending on the H200).
+
+### 2026-12-10 11:40 M3 at seq 128: the two mask-free arms submitted on an A100 (the H200 fallback)
+- 346253 `m3_N128` has been pending on the H200 since its second preemption (2026-12-09 19:41). As planned on
+  2026-12-09, the arms that need no mask no longer wait for it: **job 349480 `m3_N128_unfenced`**, cell file
+  `sbatch/mechanism/cells/m3_N128_unfenced.txt` (one command: `experiments/probe_hahn.py --arms plain qfirst
+  --config seq_len_128`, the same five types, 30 pairs, 12 with floors), `-p a100-public,l40s-public,l40s-shared
+  --qos=12h_4g --time=12:00:00 --mem=64G`; log `logs/m3_N128_unfenced-349480.out`; results
+  `outputs/mechanism/m3/hahn/seq_len_128_unfenced/`. Estimate 5-8 h (seq 64 with three arms took 3:03 on an A100).
+- 346253 stays in the queue for the gated arm; if it lands, its three-arm run replaces this one in the fit.
+- Preflight 11:34: no free GPU on any partition (300+ jobs pending on a100 / l40s / rtx6k each); 10 of my jobs
+  running; free QOS slots 12h_4g 2, 24h_1g 1, 4d_1g 4, 72h_8g 1.
+- This chain job reads the working tree, so the R12 commit now also waits for it.

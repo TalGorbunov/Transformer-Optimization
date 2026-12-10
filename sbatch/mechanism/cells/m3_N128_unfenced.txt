@@ -1,0 +1,12 @@
+# MECHANISM M3 at seq_len 128, the two arms that need no mask (2026-12-10): plain and question-first. The full
+# cell (m3_N128.txt, job 346253: plain, question-first, gated) needs the H200 for the gated arm's [S, S] mask at
+# 41.9 K tokens and was preempted there twice on 2026-12-09; these two arms fit a 40 GB A100 and do not wait for it.
+# Same rows, types and floors as m3_N128.txt (30 pairs per type, 12 with the replay / control / permutation floors).
+# The run dir goes to its own root, so the H200 job's three-arm run stays one run in seq_len_128/; if that job
+# lands, its plain and question-first arms replace this cell in the fit.
+# Submit: sbatch/mechanism/chain.sbatch (a100 / l40s).
+C=$OUT_BASE/m3/hahn
+H=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --limit 30 --controls 12 \
+  --qtypes char_at_frame steps_in_room crowd_count rooms_visited first_at_room --arms plain qfirst
+
+experiments/probe_hahn.py $H --config seq_len_128 --output $C/seq_len_128_unfenced
