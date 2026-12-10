@@ -634,4 +634,4 @@ running and is left to finish as evidence. M1–M4 stay blocked.
 - Refactor, no behaviour change; proof as in the 12:30 entry (suite 24/24 on `draft/r12b`).
 - 346253 `m3_N128`, if it starts, runs the R12 tree: the same code the suite passed on.
 - Next: R13 (sbatch cleanup; `DRY_RUN=1` on every wrapper), then R14, R15. Schedule guard: R1-R9 were green on
-  2026-12-08, so R12-R14 are not deferred.
+  2026-12-09 (R9 = `852aa3b`), so R12-R14 are not deferred.
