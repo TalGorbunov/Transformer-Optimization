@@ -57,7 +57,7 @@ commit); `outputs/mechanism/{CAMPAIGN_BRIEF,STATE,INDEX}.md` written.
 | R12 | green | `4cce6ef` | the whole CPU suite in one process, 24/24, no golden changed, on `draft/r12b` = 5655389 + the 12 files (side task of 349471, n307); working tree byte-equal to the draft on core/ experiments/ tests/ sbatch/lib at the commit; first draft 24/24 (346281) |
 | R13 | green (suite confirmation 350219 queued) | `fa6bc12` | `DRY_RUN=1` on every wrapper over 52 knob settings, HEAD against the patched tree: 90 command lines identical, the diff is the three intended changes; `sbatch --test-only` accepts all 19 headers; new `tests/test_sbatch_common.py` 6/6; evidence in `outputs/restructure/r13_proof/` |
 | R14 | green (suite confirmation 350238 queued) | `f991ecb` | the four stored VNBench `CURVES*.md` regenerate byte-equal (HEAD's script and the new one); `share_law_fit` HEAD == new == stored; `vnbench_fig` csv == stored (HEAD failed at import); `test_metrics` green; evidence in `outputs/restructure/r14_proof/` |
-| R15 | pending | | |
+| R15 | committed, **waiting for Tal's review** | `dca2d6f` | docs only (two docstrings and a version string in code); Tal's review is the proof |
 
 ## Log
 
@@ -699,3 +699,21 @@ running and is left to finish as evidence. M1–M4 stay blocked.
   header; log `outputs/restructure/draft/r14/logs/r14_tests-350238.out`). 350219 `r13_tests` is still pending too.
 - Left for R15: `README.md` / `CLAUDE.md` §4 name `figs/` and the removed tables.
 - Next: R15 (docs), a separate commit that waits for Tal's review. R1-R14 are done.
+
+### 2026-12-10 16:00 R15 — docs, committed as its own commit (`dca2d6f`), waiting for Tal's review
+- Before: `14c90e8`. Patch: exact, all-or-nothing string replacements (scratch `r15_patch.py`) + two whole files.
+- Files: `README.md` (rewritten), `CLAUDE.md` (header, §1, §4; and one path in §7), `pyproject.toml` (3.0.0; peft to
+  the `[legacy]` extra; nothing installed or removed), `core/__init__.py` (module list, `__version__` 3.0.0, read by
+  nothing), `experiments/evaluate.py` (the anchor line cited `docs/FOUR_WALLS_2026-10-20.md`, which never existed in
+  the repo; it now names `legacy/v3/experiments/figs/four_walls.py`), the sbatch-submit skill (`SKILL.md`,
+  `preflight.sh` message, wrapper template), `checkpoints/README.md` (a 2026-12 note on top), `data/README.md`
+  (migrate paths).
+- **Not done as written, on purpose:** the final `legacy/v3/ARCHIVE_MAP.md`. The campaign rule "never edit legacy/"
+  overrides the step list, so the final sections 1-3 are in `docs/ARCHIVE_MAP_v3_PROPOSED_2026-12-10.md`; they go
+  into `legacy/v3/` only on Tal's word.
+- Checks: `py_compile` on the two python files; `bash -n` on the skill scripts; `preflight.sh` runs; no test or
+  golden mentions the changed docstring or the old version string.
+- Not touched: `.gitignore` (Tal's uncommitted `sandbox/` rule; its line 52 still names `sbatch/migrate/*.submitted`,
+  and that untracked marker file is still on disk).
+- **Part A is complete: R1-R14 green, R15 waiting for review.** Open confirmations: 350219 (`r13_tests`) and 350238
+  (`r14_tests`), the whole CPU suite on the R13 and R14 trees, pending on cpu-amd.
