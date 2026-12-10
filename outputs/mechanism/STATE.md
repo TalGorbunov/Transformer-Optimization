@@ -897,3 +897,18 @@ and report) or `inconclusive` (with the reason).
 - What Part B still waits for: the six evaluations of the 3-epoch B1 adapters (running), the three 8-epoch trainers
   (349460, 350146, 350147; about 2026-12-13 21:00) and their evaluation, and 346253 (M3 gated N = 128, H200).
   Then the closing summary.
+
+### 2026-12-10 17:45 — scheduler outage, waiters rebuilt; first 3-epoch evaluation landed
+- **Incident (no job lost).** The SLURM controller did not answer between about 17:33 and 17:37
+  (`Unable to contact slurm controller`; `sacct`: `Unable to connect to database`). My waiters tested
+  `[ -z "$(squeue -h -j <ids> 2>/dev/null)" ]`, which is also true when the query fails, so three of them reported
+  running or pending jobs as finished (350219 R13 suite, 346253 / 346254, the six evaluations). Nothing was recorded
+  from those reports. Queue after the outage: 349460, 350146, 350147 (trainers) and 349464, 349466, 349467, 349468,
+  349469 (evaluations) RUNNING with their elapsed times intact; 346253, 350219, 350238 still PENDING.
+- **Fix.** New waiter helper (scratchpad `wait_jobs.sh`): a job set counts as finished only when the queue query
+  exits 0 and lists none of the ids on two reads in a row. All waiters restarted on it; the three old ones that
+  were still alive were stopped.
+- **349462 `b1_ev3_s0_N128` COMPLETED** (6:05:15, n312; real, in `sacct`): 3-epoch adapter, seed 0, seq 128 test:
+  513/1200 = 0.427 [0.402, 0.458]; numeric answers <= 16: 0.316 (n = 272), > 16: 0.000 (n = 78). Run dir
+  `outputs/mechanism/b1_lora/eval_3ep/seed0/seq_len_128_test/20261210_112348_faithful`. 3-epoch ladder only: no B1
+  verdict from it.
