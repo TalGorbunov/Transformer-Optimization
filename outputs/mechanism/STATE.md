@@ -856,3 +856,44 @@ and report) or `inconclusive` (with the reason).
 - **R12 committed (`4cce6ef`)** in the quiet window after 349480 (no chain job running; restructure STATE).
 - Queue 15:11: running 349460, 350146, 350147 (trainers), 349462 / 64 / 66 and 349467-69 (evaluation of the
   3-epoch adapters); pending 346253 `m3_N128` (H200).
+
+### 2026-12-10 16:15 the two analysis leftovers (M1 per-frame mass, B3 against the 7B); INDEX filled; Part A complete
+- **M1 leftover, rooms_visited (k = N):** table `outputs/mechanism/m1/PER_FRAME_rooms_visited.md` (from the plain
+  `block_mass.csv` of job 346246, 20 rows per N). The mass all frames receive together is nearly constant in N (L20:
+  0.265 / 0.291 / 0.295 / 0.308 / 0.337 at N = 8..128), so one frame's mass falls almost as 1/N: 0.0331 -> 0.0026,
+  slope -0.92 at L20 (-0.85 to -0.94 over L12..L27). In band with M1 (the k = N end of the share law). Scratch
+  script `m1_per_frame.py` (session scratchpad; the method is described in the table file).
+- **B3 leftover, VNBench, the 7B on the 32B's rows:** table `outputs/mechanism/b3/SCALE_vnbench_vs_7B.md`. On the
+  same 450 rows per N the 7B reads 0.836 / 0.804 / 0.769 / 0.733 / 0.660 and the 32B 0.864 / 0.853 / 0.813 / 0.811 /
+  0.758; the paired lead of the 32B grows from +0.029 [-0.002, +0.060] at N = 8 to +0.098 [+0.060, +0.136] at
+  N = 128. B3 stays in band (the 32B falls with N); the wording should say that scale removes part of the drop
+  (about 40 % on these rows), not none of it. Script (run from the repo root; numpy only):
+
+  ```python
+  import csv, glob
+  from pathlib import Path
+  import numpy as np
+
+  def newest(cell):
+      runs = sorted(p for p in glob.glob(f"{cell}/2*") if Path(p, "eval.csv").is_file())
+      return runs[-1] if runs else None
+
+  def correct(run):
+      return {r["qid"]: int(r["correct"]) for r in csv.DictReader(open(f"{run}/eval.csv"))}
+
+  rng = np.random.RandomState(0)
+  for n in (8, 16, 32, 64, 128):
+      a = correct(newest(f"outputs/mechanism/b3/vnbench/planted_N{n}"))
+      b = correct(newest(f"outputs/scaleup/vnbench/qwen2.5-vl-7b/s1_eval/native_mp151200/planted_N{n}/plain"))
+      shared = sorted(set(a) & set(b))
+      x, y = np.array([a[q] for q in shared], float), np.array([b[q] for q in shared], float)
+      idx = rng.randint(0, len(shared), size=(10000, len(shared)))
+      low, high = np.percentile((x[idx] - y[idx]).mean(axis=1), [2.5, 97.5])
+      print(n, len(shared), x.mean(), y.mean(), x.mean() - y.mean(), low, high)
+  ```
+- `outputs/mechanism/INDEX.md` now has one row per cell (runs, tables, headline).
+- **Part A is complete:** R12 `4cce6ef`, R13 `fa6bc12`, R14 `f991ecb` green; R15 (docs) is commit `dca2d6f`, waiting
+  for Tal's review (restructure STATE). CPU suite confirmations 350219 / 350238 pending on cpu-amd.
+- What Part B still waits for: the six evaluations of the 3-epoch B1 adapters (running), the three 8-epoch trainers
+  (349460, 350146, 350147; about 2026-12-13 21:00) and their evaluation, and 346253 (M3 gated N = 128, H200).
+  Then the closing summary.
