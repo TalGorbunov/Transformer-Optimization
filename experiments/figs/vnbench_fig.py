@@ -28,7 +28,8 @@ import matplotlib.pyplot as plt  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-from experiments.curve_table import K_BUCKETS, acc, load_rows, newest_eval  # noqa: E402
+from experiments._table_common import newest_run  # noqa: E402
+from experiments.curve_table import K_BUCKETS, acc, load_rows  # noqa: E402
 
 COL = dict(plain="#8a8f96", gated="#2f6fd6", ink="#1c1e21", muted="#6b6f75", grid="#e4e6e9", chance="#eceef0")
 KCOL = ["#aeb2b8", "#868b92", "#5a5f66", "#1c1e21"]           # one-hue ramp, light -> dark = k small -> large
@@ -64,9 +65,9 @@ def main() -> int:
     for label, pat, *_ in SERIES:
         data[label] = {}
         for n in N_LIST:
-            p = newest_eval(base / pat.format(rtag=args.rtag, N=n))
-            if p is not None:
-                data[label][n] = load_rows(p)
+            run = newest_run(base / pat.format(rtag=args.rtag, N=n), "eval.csv")
+            if run is not None:
+                data[label][n] = load_rows(run / "eval.csv")
 
     plt.rcParams.update({"font.size": 9, "axes.edgecolor": COL["muted"], "axes.labelcolor": COL["ink"], "xtick.color": COL["ink"],
                          "ytick.color": COL["ink"], "axes.grid": True, "grid.color": COL["grid"], "grid.linewidth": 0.6,

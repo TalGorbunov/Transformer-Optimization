@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import csv
 import math
+import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -28,6 +29,11 @@ from typing import Dict, List, Sequence, Tuple
 
 import numpy as np
 from scipy.optimize import least_squares
+
+_REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from experiments._table_common import newest_run  # noqa: E402
 
 DEFAULT_ROOT = Path("outputs/scaleup/vnbench/qwen2.5-vl-7b/s5_photo/native_mp151200")
 DEFAULT_LAYERS = (12, 16, 20, 24, 27)      # probe_attention's default --layers
@@ -60,10 +66,10 @@ class Fit:
 
 def newest_mass_csv(cell: Path) -> Path:
     """The newest run dir of a cell that holds a mass.csv (empty dirs of failed attempts are skipped)."""
-    runs = sorted(d for d in cell.glob("2*") if (d / "mass.csv").exists())
-    if not runs:
+    run = newest_run(cell, "mass.csv", pattern="2*")
+    if run is None:
         raise SystemExit(f"no run dir with mass.csv under {cell}")
-    return runs[-1] / "mass.csv"
+    return run / "mass.csv"
 
 
 def load_observations(path: Path, layers: Sequence[int]) -> List[Observation]:

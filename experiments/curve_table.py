@@ -18,22 +18,22 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from collections import defaultdict
 from pathlib import Path
 from typing import Dict, List, Tuple
 
 _REPO = Path(__file__).resolve().parents[1]
+if str(_REPO) not in sys.path:
+    sys.path.insert(0, str(_REPO))
+from experiments._table_common import newest_run  # noqa: E402
 K_BUCKETS = ((1, 1), (2, 2), (3, 4), (5, 6))
 
 
 def newest_evals(cell_dir: Path) -> List[Path]:
     """The newest eval.csv of every dir matching cell_dir (its last component may be a glob)."""
-    out = []
-    for d in sorted(cell_dir.parent.glob(cell_dir.name)):
-        runs = sorted(d.glob("*/eval.csv"))
-        if runs:
-            out.append(runs[-1])
-    return out
+    runs = [newest_run(cell, "eval.csv") for cell in sorted(cell_dir.parent.glob(cell_dir.name))]
+    return [run / "eval.csv" for run in runs if run is not None]
 
 
 def load_rows(path: Path) -> List[Dict[str, str]]:
