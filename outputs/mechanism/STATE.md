@@ -973,3 +973,35 @@ and report) or `inconclusive` (with the reason).
   more training is unlikely to make LoRA weaker, so I treat this as a likely landing in the "changes the claim if"
   column and report it now (campaign stop rule). Nothing else is submitted for B1 until Tal answers; the three
   8-epoch trainers keep running (Tal asked for them), and their evaluation is the next B1 step.
+
+### 2026-12-11 11:00 — B1 3-epoch ladder split by question group (Tal asked why fine-tuning "suddenly works")
+- Same runs as the 02:10 entry (three seeds, 1,200 rows per N; P / G / O from the stored frozen ladder). Groups:
+  first / last appearance = final_app, first_app, first_at_room, last_at_room; growing counts = crowd_count,
+  steps_in_room, rooms_visited; the other 17 types.
+
+  | group | arm | seq 8 | 16 | 32 | 64 | 128 |
+  |---|---|---|---|---|---|---|
+  | first / last appearance (4) | P | 0.715 | 0.700 | 0.645 | 0.565 | 0.460 |
+  | | G | 0.625 | 0.665 | 0.570 | 0.615 | 0.570 |
+  | | O | 0.893 | 0.833 | 0.815 | 0.805 | 0.770 |
+  | | LoRA | 0.978 | 0.947 | 0.905 | 0.907 | 0.868 |
+  | growing counts (3) | P | 0.367 | 0.200 | 0.053 | 0.013 | 0.000 |
+  | | G | 0.247 | 0.140 | 0.047 | 0.013 | 0.007 |
+  | | O | 0.207 | 0.130 | 0.070 | 0.007 | 0.007 |
+  | | LoRA | 0.598 | 0.420 | 0.296 | 0.069 | 0.000 |
+  | the other 17 | P | 0.494 | 0.386 | 0.331 | 0.267 | 0.202 |
+  | | G | 0.604 | 0.592 | 0.536 | 0.484 | 0.389 |
+  | | O | 0.640 | 0.625 | 0.564 | 0.532 | 0.439 |
+  | | LoRA | 0.791 | 0.727 | 0.590 | 0.505 | 0.397 |
+
+- Reading: (1) on growing counts LoRA collapses to 0, as every earlier LoRA experiment (all on counting) showed;
+  (2) on the other 17 types LoRA starts 0.19 above G at seq 8 and falls twice as fast (-0.39 against -0.22), equal
+  to G at seq 128; (3) LoRA's whole lead over G at seq 128 on the 24-type mean (+0.054) comes from the four
+  first / last types (0.868 against 0.570; G is weak on final_app 0.30 and last_at_room 0.32). Fine-tuning raises
+  the level at the trained lengths and keeps (or steepens) the fall with N.
+- Checked and rejected: answer priors. With one fixed answer per type (the most common gold at seq 16), LoRA at
+  seq 128 scores 0.439 on the 888 rows where that answer is wrong and 0.389 on the 312 where it is right; the fixed
+  answer alone scores 0.260 (0.362 if picked on the seq-128 split itself).
+- This softens my 02:10 wording ("likely changes the claim"): the band's sentence "collapses at N >= 32" is true on
+  counts only; elsewhere LoRA falls as fast as or faster than the frozen arms but from a higher start. Still for
+  Tal to decide how the paper words it; formal verdict after the 8-epoch runs.
