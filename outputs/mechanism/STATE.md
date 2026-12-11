@@ -1006,7 +1006,7 @@ and report) or `inconclusive` (with the reason).
   counts only; elsewhere LoRA falls as fast as or faster than the frozen arms but from a higher start. Still for
   Tal to decide how the paper words it; formal verdict after the 8-epoch runs.
 
-### 2026-12-11 12:10 — extension cells E1 (reader behind the gate) and E2 (selection rules): plan + S0 submitted
+### 2026-12-11 11:10 — extension cells E1 (reader behind the gate) and E2 (selection rules): plan + S0 submitted
 - **Tal, 2026-12-11** (after the B1 group table): try a larger frozen reader behind the gate (no fine-tuning),
   include a LoRA reference row, and run "the small fix" for `final_app`. These cells are not in the campaign brief;
   they are named E1 and E2 here.
@@ -1033,3 +1033,31 @@ and report) or `inconclusive` (with the reason).
   constrained on O19; 7B free on O19 = anchor against the stored run, Or, Gr) and a LoRA read of O19 through
   `sbatch/mechanism/b1_eval.sbatch`. Dry-runs read. Green = every command exits 0, parse failures 0 under the
   constrained readout, `kept` written = `kept` given, the 7B free read reproduces the stored answers.
+
+### 2026-12-11 11:45 — E1 / E2: S0 green, full runs submitted
+- (Clock note: the headings of this file's 2026-12-11 entries "01:45", "02:10" and "11:00" run 25-45 minutes ahead
+  of the commit times 01:23, 01:25 and 10:34; they are left as written because other files cite them.)
+- **S0 green.** 351684 `s0_e` COMPLETED 0:0 in 12:01 (n307), CHAIN PASSED 6/6; 351685 `s0_e_lora` COMPLETED 0:0 in
+  3:23. Seq 64, 2 rows per type. Every run read all its rows, wrote the `kept` it was given, 0 parse failures.
+  The 7B free-generation re-read of the oracle sets gave the stored run's answer on 38/38 rows (anchor).
+
+  | reader | O19 (38 rows) | Or (16 rows) | Gr (30 rows) |
+  |---|---|---|---|
+  | 7B free generation | 24/38 | 16/16 | 23/30 |
+  | 7B constrained | 24/38 | | |
+  | 32B constrained | 27/38 | 16/16 | |
+  | LoRA seed 0 (3 epochs) | 30/38 | | |
+
+  Smoke counts, not results. Run dirs `outputs/_scratch/mechanism_s0/e/`, `.../e_lora/seed0_O19/`.
+- **Full runs** (dry-runs read; nothing under `core/`, `experiments/`, `sbatch/lib/` changed; new files: three cell
+  files and `sbatch/mechanism/e1_lora_reread.sbatch`, which skips a (family, split) cell that holds a finished
+  run, so a requeue goes on). All 1,200-row test splits staged; seq 8..128; kept files as in the 11:10 entry.
+  - `cells/e1_q32b_oracle.txt`: 32B constrained on Or, O19 (10 runs) -> `e1_readers/q32b_constrained/`
+  - `cells/e1_q32b_gate.txt`: 32B constrained on Gr, G19 (10 runs) -> same root
+  - `cells/e_q7b.txt`: 7B free generation on Or, Gr (E2, 10 runs) -> `e2_rules/q7b_free/`; 7B constrained on the
+    four families (20 runs) -> `e1_readers/q7b_constrained/`
+  - `e1_lora_reread.sbatch` x seeds 0 / 1 / 2 (3-epoch adapters of 344086-88), four families x five lengths ->
+    `e1_readers/lora_3ep/seed<s>/<family>/seq_len_<N>_test/`
+  Chains and the LoRA wrapper both resume after a requeue, so the partition list includes `l40s-shared`.
+  Expected: about 4.5 h per chain job and 5-7 h per LoRA job (S0 rates: 7B 25 K frames / h, 32B 11 K frames / h;
+  94 K frames per reader).
