@@ -19,7 +19,7 @@ and report) or `inconclusive` (with the reason).
 | S0 | readers, 32B, selectors, constrained readout: green; M instruments: next | 345419, 345420, 345489, 345897 | `outputs/_scratch/mechanism_s0/` | green so far |
 | M1 | done | 346246, 346247, 346254 | `outputs/mechanism/m1/` | in band: every type with fillers follows the k/N share form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
 | M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim; Tal accepted the rewording 2026-12-10** (the law's form holds on both backbones, the preference constant is backbone- and dataset-specific); all-36-module photograph 349471: largest e^s 1.33 (module 13), no hidden peak |
-| M3 | N = 8..64 done on three arms; N = 128 done on plain / qfirst (349480); gated N = 128 pending on the H200 | 346249, 346250, 349480; 346253 | `outputs/mechanism/m3/` | **changed the claim; Tal accepted the rewording 2026-12-09** (influence falls with N on every type; the gate removes the N dependence; a decay in the count remains under the gate). With N = 128: plain alpha 0.60 needle, 0.99 / 0.68 counting, 0.45 first_at_room, every interval above 0; table `m3/ALPHA_N8-128.md`. Caveat found: on the counting types the flip moves the answer state only 1.0-1.6 times a control edit |
+| M3 | done: N = 8..128 on three arms (gated N = 128: 346253, landed 2026-12-11; needle alpha 0.02 under the gate, table `m3/ALPHA_N8-128_gated.md`) | 346249, 346250, 349480; 346253 | `outputs/mechanism/m3/` | **changed the claim; Tal accepted the rewording 2026-12-09** (influence falls with N on every type; the gate removes the N dependence; a decay in the count remains under the gate). With N = 128: plain alpha 0.60 needle, 0.99 / 0.68 counting, 0.45 first_at_room, every interval above 0; table `m3/ALPHA_N8-128.md`. Caveat found: on the counting types the flip moves the answer state only 1.0-1.6 times a control edit |
 | M4 | done | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | in band on both: Qwen plain alpha 0.02-0.31 (9 of 9 intervals above 0), gated within 0.07 of 0; InternVL (one tile) plain alpha 0.05-0.22 at module 21 (8 of 9 intervals above 0), gated within 0.08 of 0 |
 | B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349460 + 350146-47 train 8 epochs (349458-59 preempted three times on n321, resubmitted); 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | **3-epoch ladder (2026-12-11): the lift does not collapse** (LoRA - P +0.28 at seq 8, +0.21 at seq 128; above G at every N) -> reported to Tal as a likely "changes the claim" landing; formal verdict after the 8-epoch runs |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
@@ -1061,3 +1061,25 @@ and report) or `inconclusive` (with the reason).
   Chains and the LoRA wrapper both resume after a requeue, so the partition list includes `l40s-shared`.
   Expected: about 4.5 h per chain job and 5-7 h per LoRA job (S0 rates: 7B 25 K frames / h, 32B 11 K frames / h;
   94 K frames per reader).
+
+### 2026-12-11 12:40 — M3 gated at N = 128 landed (346253): the reworded claim holds through N = 128
+- **346253 `m3_N128`**: third start 2026-12-11 09:16 on n315, ran 2:45; the run finished (`report.txt`, `.chain_done`)
+  and the job was then recorded PREEMPTED at 12:01:49, requeued, and COMPLETED in 18 s with nothing left to do
+  (CHAIN PASSED 1/1). Run dir `outputs/mechanism/m3/hahn/seq_len_128/20261211_091654_346253` (plain, qfirst, gated
+  on the same pairs; render canary 15,616/15,616 frames pixel-identical). Second time a job of ours is recorded
+  PREEMPTED within seconds of its own end (349468 on n308 was the first): those two "preemptions" cost nothing.
+- **Table `outputs/mechanism/m3/ALPHA_N8-128_gated.md`** (fit `alpha_N8-128_gated.{json,csv,log}`). L20, answer
+  position, alpha over N = 8..128, plain / qfirst / gated:
+  needle `char_at_frame` 0.62 [0.45, 0.69] / 0.85 [0.71, 1.00] / **0.02 [-0.02, 0.06]** (gated median influence
+  27.6 / 27.1 / 27.4 / 26.3 / 25.8); `steps_in_room` 0.98 / 0.93 / 0.66; `crowd_count` 0.67 / 0.70 / 0.58;
+  `rooms_visited` 0.42 / 0.74 / 0.33 (2 pairs at N = 128); `first_at_room` 0.47 / 0.36 / 0.49. Plain and qfirst
+  agree with the mask-free run 349480 used on 2026-12-10 (needle 0.60 / 0.82 there).
+- **Count regression with the gated arm through N = 128** (influence on log N and log count together): under the
+  gate the exponent in N is -0.04 [-0.07, 0.00] (`steps_in_room`) and -0.07 [-0.18, +0.03] (`crowd_count`), and the
+  exponent in the count is 0.66 [0.63, 0.70] and 0.71 [0.59, 0.84]. Plain: N exponent 0.74 and 0.35, count
+  exponent 0.07 and 0.20. `rooms_visited` (every frame is evidence, the gate hides nothing) keeps an N exponent of
+  0.54 under the gate.
+- **Verdict M3: in band under the reworded claim, now through N = 128 on all three arms.** Influence falls with N
+  on every type; behind the gate the dependence on N is gone and, on the two growing-count types, what remains is a
+  decay in the count. The control caveat of 2026-12-10 stands (plain / qfirst counting flips are 1.0-1.6x an
+  answer-keeping edit at every N; under the gate the control edit has no influence on four of five types).
