@@ -1083,3 +1083,14 @@ and report) or `inconclusive` (with the reason).
   on every type; behind the gate the dependence on N is gone and, on the two growing-count types, what remains is a
   decay in the count. The control caveat of 2026-12-10 stands (plain / qfirst counting flips are 1.0-1.6x an
   answer-keeping edit at every N; under the gate the control edit has no influence on four of five types).
+
+## 2026-12-11 14:45 — E1 / E2 full runs: all six jobs started and their command lines verified
+
+- Start times and nodes: 351698 `e1_q32b_orc` 13:35 n309 · 351699 `e1_q32b_gate` 14:14 n313 · 351700 `e_q7b` 14:26
+  n321 · 351701 `e1_lora_s0` 14:38 n307 · 351702 `e1_lora_s1` 14:41 n307 · 351703 `e1_lora_s2` 14:41 n313. They
+  waited two to three hours on reason `Priority` (public partitions full), not on a QOS cap.
+- `verify_submit.sh` PASS on each (the backbone flag on the three chain jobs, the seed's adapter path on the three
+  LoRA jobs, no DRY_RUN leak).
+- 351700 landed on n321, an owner node where preemption is frequent. The chain runner skips commands that hold a
+  `.chain_done` marker, so a requeue costs at most the command in flight; no action.
+- Next: tables when the jobs end (waiter on the six ids; 32B jobs have a 9 h wall, LoRA jobs 12 h).
