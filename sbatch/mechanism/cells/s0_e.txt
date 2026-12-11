@@ -1,0 +1,23 @@
+# MECHANISM S0 for the E1 / E2 cells (2026-12-11; Tal: a larger frozen reader behind the gate, and the first / last
+# selection rule). Two rows per type at seq_len 64, kept sets from outputs/mechanism/e2_rules/build_rule_kept.py
+# --rows-per-type 2 (38 rows on the 19 gateable types; Or 16 rows; Gr 30 rows). Checks:
+#   --readout constrained composes with --two-pass --kept-from on both backbones (parse failures 0)
+#   the 7B free-generation re-read of the stored oracle sets gives the stored run's answers (anchor)
+#   the rule files (Or, Gr) are read: `kept` in eval.csv equals the file's
+# Rows of the split that the kept file does not name are skipped by the reader (counted as gate_skip).
+# Submit: sbatch/mechanism/chain.sbatch with OUT_BASE=outputs/_scratch/mechanism_s0, MMRED_SPLITS=seq_len_64_test
+# and --mem=64G (the 32B).
+S=$OUT_BASE/e
+K=outputs/_scratch/mechanism_s0/e_smoke
+MM=--dataset mmred --data-root $MMRED_ROOT --split test --config seq_len_64 --arm plain --two-pass \
+   --max-seq-tokens 60000
+
+experiments/evaluate.py $MM --backbone qwen2.5-vl-32b --readout constrained \
+    --kept-from $K/O19/seq_len_64.csv --output $S/q32b_constrained_O19
+experiments/evaluate.py $MM --backbone qwen2.5-vl-32b --readout constrained \
+    --kept-from $K/Or/seq_len_64.csv --output $S/q32b_constrained_Or
+experiments/evaluate.py $MM --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/O19/seq_len_64.csv --output $S/q7b_constrained_O19
+experiments/evaluate.py $MM --backbone qwen2.5-vl-7b --kept-from $K/O19/seq_len_64.csv --output $S/q7b_free_O19
+experiments/evaluate.py $MM --backbone qwen2.5-vl-7b --kept-from $K/Or/seq_len_64.csv --output $S/q7b_free_Or
+experiments/evaluate.py $MM --backbone qwen2.5-vl-7b --kept-from $K/Gr/seq_len_64.csv --output $S/q7b_free_Gr

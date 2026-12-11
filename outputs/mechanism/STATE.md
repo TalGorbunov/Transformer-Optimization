@@ -1005,3 +1005,31 @@ and report) or `inconclusive` (with the reason).
 - This softens my 02:10 wording ("likely changes the claim"): the band's sentence "collapses at N >= 32" is true on
   counts only; elsewhere LoRA falls as fast as or faster than the frozen arms but from a higher start. Still for
   Tal to decide how the paper words it; formal verdict after the 8-epoch runs.
+
+### 2026-12-11 12:10 — extension cells E1 (reader behind the gate) and E2 (selection rules): plan + S0 submitted
+- **Tal, 2026-12-11** (after the B1 group table): try a larger frozen reader behind the gate (no fine-tuning),
+  include a LoRA reference row, and run "the small fix" for `final_app`. These cells are not in the campaign brief;
+  they are named E1 and E2 here.
+- **What `core/mmred.py` says about the fix** (`evidence_frames`): in official MMReD every character is in a room
+  at every step, so `first_app` / `final_app` evidence is frame 0 / frame N - 1, and the `*_at_frame` / `n_empty`
+  types index frame t - 1. Seven types are purely positional: a per-frame probe under the fence cannot know N, and
+  the right selector is an index rule read off the question, which equals the oracle label by construction (the
+  stored O column already is its result: `final_app` 1.00). The new part is the **first / last rule on the eight
+  trigger types** (`*_on_char_{first,final}_app`, `first_at_room`, `last_at_room`): the oracle keeps every trigger
+  frame (k grows with N) and the read must find the first / last; keeping only that one frame makes it a k = 1
+  read. That can exceed the stored O.
+- **Kept-set files** (prototype builder `outputs/mechanism/e2_rules/build_rule_kept.py`, untracked; port to
+  `experiments/select_frames.py` to be proposed if the cell matters): `outputs/mechanism/e2_rules/kept/<family>/
+  seq_len_<N>.csv`, from the stored ladder's `kept` columns. O19 / G19 = oracle / fitted-gate sets on the 19 types
+  where a gate can hide something (950 rows per N; the five whole-video types keep every frame and are not
+  re-read); Or = oracle + first / last (400 rows per N); Gr = gate + index rule on the 7 positional types + first /
+  last of the gate's kept set on the 8 trigger types (750 rows per N). At N = 128 the gate's first / last frame is
+  the oracle's on 275 of 400 trigger rows (`first_at_room` 49/50, `last_at_room` 48/50, the six `*_on_char_*`
+  types 24-34 of 50).
+- **Planned readers:** 7B free generation on Or / Gr (E2; comparable with the stored ladder); 32B and 7B under
+  `--readout constrained` on O19 / G19 / Or / Gr (E1); the three 3-epoch LoRA adapters (legacy v2 evaluator,
+  `--adapter --two-pass --kept-from`) on the same four families. Rough cost after the smoke: about 30 GPU-hours.
+- **S0 (2 rows per type, seq 64):** chain `sbatch/mechanism/cells/s0_e.txt` (32B constrained on O19 and Or; 7B
+  constrained on O19; 7B free on O19 = anchor against the stored run, Or, Gr) and a LoRA read of O19 through
+  `sbatch/mechanism/b1_eval.sbatch`. Dry-runs read. Green = every command exits 0, parse failures 0 under the
+  constrained readout, `kept` written = `kept` given, the 7B free read reproduces the stored answers.
