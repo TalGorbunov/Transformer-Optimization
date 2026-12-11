@@ -26,6 +26,8 @@ and report) or `inconclusive` (with the reason).
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | done | 345490 (T/E); 345539-42, 346351, 346442, 347187 | `outputs/mechanism/c1/` | in band on all four: G - P +0.151 / +0.192 (VNBench N=64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64), every interval excludes 0 |
 | C2 | done | 345491-93, 346584 | `outputs/mechanism/c2/` | in band on all three: far - P +0.151 of O - P +0.161 (VNBench N=64); MMReD seq 64 far - P +0.250 of O - P +0.228 |
+| E1 | done (extension, Tal 2026-12-11) | 351684-85 (S0), 351698-99, 351700, 351701-03 | `outputs/mechanism/e1_readers/` | no band: 32B behind the gate +0.03-0.10 over the 7B; LoRA behind the gate above LoRA on every frame from N = 16 |
+| E2 | done (extension, Tal 2026-12-11) | 351684 (S0), 351700 | `outputs/mechanism/e2_rules/` | no band: first / last rule lifts trigger types to 0.98 (oracle sets) and 0.81-0.90 (gate sets) at every N |
 
 ## Log
 
@@ -1094,3 +1096,50 @@ and report) or `inconclusive` (with the reason).
 - 351700 landed on n321, an owner node where preemption is frequent. The chain runner skips commands that hold a
   `.chain_done` marker, so a requeue costs at most the command in flight; no action.
 - Next: tables when the jobs end (waiter on the six ids; 32B jobs have a 9 h wall, LoRA jobs 12 h).
+
+## 2026-12-11 23:50 — E1 / E2 landed (351698-351703): the first / last rule is the large effect; a larger frozen reader is a small one
+
+- **Jobs.** 351698 (32B on oracle sets, 4:01 h, n309) and 351699 (32B on gate sets, 4:14 h, n313) COMPLETED, chain
+  10/10 each. 351700 (7B, 30 commands) was preempted twice on n321 (owner node) and finished on n307, chain 30/30;
+  one command was cut mid-run and left `e1_readers/q7b_constrained/G19/seq_len_16/20261211_153439_*` without
+  `report.txt` (698 rows), its rerun `20261211_154935_*` is complete. 351701-03 (LoRA seeds 0-2) COMPLETED, 20/20
+  cells each. 110 finished runs in all; every run has parse_fail 0.
+- **Tables:** `outputs/mechanism/e1_readers/E1_E2_TABLES.md`, built by `outputs/mechanism/e1_readers/e_tables.py`
+  (newest run with `report.txt` per cell; accuracy = mean of per-type accuracies, 50 rows per type per N; LoRA =
+  mean of 3 seeds). Rows with an empty kept set are read with the question and no frame, as in the stored ladder.
+- **E2, frozen 7B, free generation (the paper's reader), N = 8 / 16 / 32 / 64 / 128:**
+  - 8 trigger types: stored oracle sets 0.782 / 0.750 / 0.680 / 0.610 / 0.465; oracle + first / last rule 0.982 /
+    0.990 / 0.982 / 0.990 / 0.975. Stored gate sets 0.713 / 0.695 / 0.638 / 0.537 / 0.425; gate + first / last rule
+    0.855 / 0.900 / 0.877 / 0.833 / 0.810.
+  - 7 positional types: stored gate sets 0.663 / 0.734 / 0.663 / 0.706 / 0.626; with the question-index rule 0.826 /
+    0.834 / 0.820 / 0.837 / 0.820 (`final_app` 0.00-0.56 -> 1.00). This rule is the oracle label by construction
+    (`core/mmred.py: evidence_frames`): it is question parsing and says nothing about the probe.
+  - 19 gateable types: gate 0.641 / 0.643 / 0.564 / 0.522 / 0.445 -> gate + rules 0.761 / 0.766 / 0.723 / 0.695 /
+    0.679. All 24 types: gate 0.562 / 0.547 / 0.481 / 0.447 / 0.372 -> gate + rules 0.657 / 0.645 / 0.607 / 0.583 /
+    0.557; oracle 0.634 -> 0.440, oracle + first / last rule 0.701 / 0.679 / 0.644 / 0.639 / 0.610; frozen plain
+    0.515 -> 0.220; plain LoRA (3 epochs, every frame, cell B1) 0.798 / 0.725 / 0.606 / 0.518 / 0.426.
+  - Reading: on the trigger types the error that remained behind a perfect gate was the read choosing the first /
+    last among k kept frames (k grows with N). With one frame read the answer is right on 0.98 of rows at every N.
+    What the gate still costs there (0.81-0.90 against 0.98) is that its first / last kept frame is not the
+    oracle's (same frame on 275 of 400 rows at N = 128).
+- **E1, the same kept sets under four readers, 19 gateable types:**
+  - gate sets: 7B free 0.641 / 0.643 / 0.564 / 0.522 / 0.445; 7B constrained 0.678 / 0.676 / 0.599 / 0.540 / 0.449;
+    32B constrained 0.718 / 0.705 / 0.644 / 0.611 / 0.553; LoRA 0.768 / 0.791 / 0.732 / 0.704 / 0.642.
+  - gate sets + rules: 7B free 0.761 / 0.766 / 0.723 / 0.695 / 0.679; 7B constrained 0.786 / 0.795 / 0.758 / 0.729 /
+    0.713; 32B constrained 0.802 / 0.811 / 0.777 / 0.749 / 0.736; LoRA 0.840 / 0.850 / 0.810 / 0.775 / 0.747.
+  - the LoRA reading every frame (no gate): 0.836 / 0.760 / 0.634 / 0.555 / 0.467.
+  - Reading: (a) the 32B behind the gate adds 0.03-0.10 over the 7B with the same readout (most at N = 128), and
+    0.02 once the rules are on; part of the 32B's apparent gain over the stored ladder is the constrained readout
+    (7B constrained - 7B free: +0.04 at N = 8, 0.00 at N = 128; +0.06-0.09 on positional types). (b) The LoRA is a
+    better reader of the kept frames than either frozen model, and the gate helps the LoRA: behind the gate it is
+    -0.07 at N = 8 (the gate's recall cost) and +0.03 / +0.10 / +0.15 / +0.18 at N = 16 .. 128 against itself on
+    every frame. (c) With the rules, the frozen 7B behind the gate is at or above the every-frame LoRA from N = 16
+    on the 19 types (0.766 vs 0.760, then +0.09 / +0.14 / +0.21) and from N = 32 on all 24 (0.607 vs 0.606, 0.583
+    vs 0.518, 0.557 vs 0.426). (d) The four other gateable types (`crowd_count`, `steps_in_room`, `crowded_room`,
+    `who_spend`) stay low under every reader, oracle sets included: at N = 128 7B 0.165, 32B 0.270, LoRA 0.300.
+- **Limits.** The rules are written per question type and use MMReD's question templates; they are not learned
+  and not tested on VNBench. Frozen cells are one deterministic run (a re-read of the same frames moved a group
+  mean by at most 0.006); a group of 8 types is 400 rows per N. Whole-video types were not re-read.
+- **Verdict.** No band (extension cells, Tal 2026-12-11). No stop condition. Open for Tal: whether the first / last
+  rule enters the method (a mini-plan for a port into `experiments/select_frames.py`, after the running jobs) or is
+  reported as an analysis of the read's k-wall; whether the question-index rule is reported at all.
