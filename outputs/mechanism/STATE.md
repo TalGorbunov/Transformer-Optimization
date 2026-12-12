@@ -1276,3 +1276,9 @@ and report) or `inconclusive` (with the reason).
   (0.998); the reads decide what that costs.
 - Start checks: 352927, 352928 (`d1_N8`, n310, 13:00), 352929 (`d1_N16`, n310, 13:00): `verify_submit.sh` PASS.
   352930-32 pending on Resources / Priority.
+
+## 2026-12-12 13:27 — D1: all five read jobs running, command lines verified
+
+- 352928 `d1_N8` and 352929 `d1_N16` 13:00 n310 · 352930 `d1_N32` 13:04 n321 · 352931 `d1_N64` 13:16 n311 ·
+  352932 `d1_N128` 13:26 n321. `verify_submit.sh` PASS on each (`--frame-set 512`, the job's `--n-frames`).
+- n321 is an owner node: a preempted chain requeues and skips the commands that hold `.chain_done`.
