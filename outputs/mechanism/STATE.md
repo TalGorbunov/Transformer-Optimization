@@ -1344,3 +1344,28 @@ and report) or `inconclusive` (with the reason).
   `run_logged`). **Job 353183** `d1_rules`, cpu-amd, 4h_0g, 1 h; pending on `QOSGrpCpuLimit` at submission.
 - Stages proposed to Tal, not started: B = re-read the kept sets of the two or three best rules (GPU, about
   1-2 h); C = a probe on clip units for the action tasks (touches `core/`: mini-plan first).
+
+## 2026-12-12 17:55 — Tal: run the re-reads after stage A; mini-plan for a clip-unit probe shown (waiting for OK)
+
+- **Tal 2026-12-12:** "yeah you can run option 2 after option 1 if need, show me the mini plan for option 3".
+  Stage B (two-pass reads of the best keep rules, about 1-2 GPU-hours) is authorised once stage A lands. Stage A
+  (job 353183) is still pending on `QOSGrpCpuLimit` (the CPU QOS group limit; other users queue on it too).
+- **Mini-plan shown to Tal (nothing written under `core/` / `experiments/` until the OK): a probe that sees motion.**
+  - Design: in the fenced scan a block holds a clip of 3 frames (the planted frame and the frames 1 s before and
+    after it) and the probe reads the state at the end of the clip; kept blocks are re-read as today (the centre
+    frames only, packed, official layout), because the stored evidence-only reads show clips hurt the count read
+    (`AC` E 0.68 on frames, 0.46 on 3-frame clips) while they help detection (own yes / no AUC on `AC` 0.67 ->
+    0.76, `FAM` 0.63 -> 0.67, `FOM` 0.61 -> 0.67; August probe d' 1.08 -> 1.43 on the old lite set).
+  - Modules: (1) `core/data/video_prep.py` + `experiments/prepare_video.py`: a stage that stores, for the 512 px
+    set, the two neighbours of every pool and evidence frame (CPU; about 3 GB); (2) `core/data/videoqa.py`: a
+    planted sample carries each block's frame paths beside its centre frames; (3) `core/fastpath.py`: a block of c
+    frames in the batched path (template, block embeddings, slot = the last frame's end token), and
+    `core/fence.py`: the same grouping on the dense path so that the two stay pinned to each other;
+    (4) `experiments/gate_capture.py`: `--block-frames`; `evaluate.py`, `select_frames.py`, `gate_fit.py`
+    unchanged; (5) tests: c = 1 byte-identical to today's goldens, c = 3 batched = dense on the tiny model.
+  - Run: neighbours prep (CPU), S0, training capture at N = 16 (all tasks) and test captures N = 8..128 (three
+    tasks) with clip blocks (3x the scan tokens of D1), same folds, fits, selection, two-pass reads: about
+    12-15 GPU-hours.
+  - Decision rule: held-out probe AUC on `AC` and `FAM` up by at least 0.05 against the single-frame probe on the
+    same folds, and the gated read on `AC` no longer below plain at N <= 32; otherwise the option is closed.
+  - Prior: a modest gain on the action tasks, none expected on `TSO` (shots, not actions).
