@@ -1219,3 +1219,19 @@ and report) or `inconclusive` (with the reason).
 - Already landed and passing the screen: HERBench `TSO` / `AC` (entry above).
 - Proposed to Tal (waiting for the word): step 1 = a HERBench-only gate behind the two-pass read on `TSO`, `AC`,
   `FAM`; step 2 = LongVideoBench + KFS labels if disk space is found.
+
+## 2026-12-12 14:50 — cell D1 opened (Tal: go on step 1): HERBench-only gate behind the two-pass read; S0 submitted
+
+- **D1 design.** HERBench lite_v2, tasks `TSO` (152 rows), `AC` (144; 128 / 141 at N = 8 / 16) and `FAM` (158),
+  planted sampling, the 512 px frame set of the stored plain ladder (about the token budget of the VNBench runs, so
+  N = 128 stays on a 40 GB card), N = 8..128. Readings: P plain; O oracle two-pass (`--arm gated --fast --two-pass`);
+  G two-pass behind a gate fitted on HERBench only: L20 slot states of a planted N = 16 capture, 5 folds by video
+  (68 videos), a row is read behind the gate that never saw its video (the C1 route: `gate_capture` ->
+  `gate_folds` -> `gate_fit --save-gate` -> `select_frames gate` -> `evaluate --two-pass --kept-from`). Two
+  training sets from the start: the three tasks, and all tasks with planted rows. No new code; new cell files only.
+- **Pass rule (told to Tal):** G - P on `TSO` at N = 64 and 128 recovers at least half of O - P, paired interval
+  excluding 0. `AC` is reported the same way; its stored probe AUC is 0.70, so it may fail on recall.
+- **S0** `sbatch/mechanism/cells/s0_d1.txt` (dry-run read: 10 commands): the whole route on 12 rows per task at
+  N = 16, plus the plain read and the fenced scan at N = 128 on 2 rows per task. **Job 352920** `s0_d1`, 2h_2g,
+  1:30 h, a100-public / l40s-public / l40s-shared, log `logs/s0_d1-352920.out`, run dirs
+  `outputs/_scratch/mechanism_s0/d1_herbench/`.

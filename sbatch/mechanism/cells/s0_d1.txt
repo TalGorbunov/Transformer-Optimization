@@ -1,0 +1,28 @@
+# MECHANISM S0 for cell D1 (2026-12-12; Tal: a second dataset where the fall with N is the main problem).
+# HERBench lite_v2, the three tasks whose plain read falls with N (TSO shot ordering, AC action count, FAM), the
+# 512 px frame set of the stored plain ladder, planted sampling. The whole route at a few rows:
+#   capture -> group folds -> one gate per fold (gate_fit.py inside a chain: it has --out, no --output)
+#   -> select_frames gate -> the two-pass read of the kept sets; the plain read; the oracle two-pass read
+# and the two longest forwards of the full run on this card: the plain read and the fenced scan at N = 128.
+# Checks: every command ends; the capture's groups are video ids; kept.csv rows are read (gate_skip counts the
+# rest of the split); parse failures 0; the N = 128 forwards fit.
+# Submit: sbatch/mechanism/chain.sbatch with OUT_BASE=outputs/_scratch/mechanism_s0 (2h_2g).
+D=$OUT_BASE/d1_herbench
+HB=--dataset herbench --backbone qwen2.5-vl-7b --data-root data/herbench_v2 --split test --frame-set 512 \
+   --protocol planted --qtypes TSO AC FAM --max-seq-tokens 60000
+SCAN=--arm fenced_qfirst --fast --hs-layers 20
+READ=--max-new-tokens 8
+
+experiments/gate_capture.py $HB --n-frames 16 $SCAN --limit 12 --output $D/capture_N16
+experiments/gate_folds.py --capture $D/capture_N16 --folds 2 --seed 0 --output $D/gates/seed0
+experiments/gate_fit.py --runs $D/capture_N16/2* --save-gate $D/gates/seed0/fold0.npz --save-layer 20 \
+    --train-groups-file $D/gates/seed0/fold0_train_groups.txt --out $D/gates/seed0/fit_fold0.json
+experiments/gate_fit.py --runs $D/capture_N16/2* --save-gate $D/gates/seed0/fold1.npz --save-layer 20 \
+    --train-groups-file $D/gates/seed0/fold1_train_groups.txt --out $D/gates/seed0/fit_fold1.json
+experiments/select_frames.py gate --capture $D/capture_N16 --folds-dir $D/gates/seed0 --output $D/select_N16
+experiments/evaluate.py $HB $READ --n-frames 16 --arm plain --per-qtype 12 --output $D/P_N16
+experiments/evaluate.py $HB $READ --n-frames 16 --arm gated --fast --two-pass --per-qtype 12 --output $D/O_N16
+experiments/evaluate.py $HB $READ --n-frames 16 --arm plain --two-pass --kept-from $D/select_N16/*/kept.csv \
+    --output $D/G_N16
+experiments/evaluate.py $HB $READ --n-frames 128 --arm plain --per-qtype 2 --output $D/P_N128
+experiments/gate_capture.py $HB --n-frames 128 $SCAN --limit 2 --output $D/capture_N128
