@@ -1156,3 +1156,25 @@ and report) or `inconclusive` (with the reason).
   seed 2 (349460) 0.698 / 0.698 / 0.732 / 0.732. About 8.6 h per epoch on seeds 0 and 1 and 9.9 h on seed 2:
   expected end 2026-12-13 about 12:00 (seeds 0, 1) and 19:00 (seed 2). The pass rule of 2026-12-10 11:30 is applied
   when they end, not before.
+
+## 2026-12-12 12:30 — count-axis analysis of stored runs; RESULTS draft for Tal (no new job)
+
+- **Tal 2026-12-12:** yes to (1) a draft of a rebuilt `RESULTS.md` as a separate file for review, (2) accuracy
+  against the count from stored runs. Also standing: anything that could enter the method is put to Tal first.
+- **Count axis (no GPU):** `outputs/mechanism/count_axis/COUNT_AXIS.md`, built by `count_tables.py` beside it from
+  the stored MMReD ladder, the B1 3-epoch evaluations, the E1 runs, the stored VNBench plain / two-pass runs and
+  the B3 32B runs. Rows = the count asked for, columns = N.
+  - VNBench, plain 7B, `cnt_insert1`: k = 1 is 0.96 at every N; k = 4 falls 0.50 -> 0.04 (N = 8 -> 128); k = 5-6
+    is 0.00 from N = 64. Gated: the same at every N; 0.85-0.94 for k = 1-4, 0.62 / 0.65 at k = 5 / 6.
+    `cnt_edit1` gated: 0.92-1.00 for k = 1-6. 32B plain: the same pattern as the 7B plain, higher (k = 5: 0.20).
+  - MMReD, oracle sets (gold = number of frames shown on `steps_in_room` and `crowd_count`): frozen 7B right at
+    count 1 on `steps_in_room` (18 / 18) and on 1 of 250 `crowd_count` rows; 32B counts on `steps_in_room` at
+    short N (count 5-8 at N = 8: 6 / 7; 9-16 at N = 16: 5 / 6; at N = 32: 7 / 19) and is right on no `crowd_count`
+    row with count >= 2; LoRA on `crowd_count` 0.95 / 0.74 / 0.16 / 0.31 at count 1 / 2 / 3 / 4. Counts above 16:
+    2 right of 530 rows over these cells. On `steps_in_room` the LoRA answers the step number of the last kept
+    frame on 26 / 45, 38 / 72, 30 / 108, 34 / 141, 39 / 150 rows (N = 8..128, gold >= 2).
+  - `rooms_visited`, LoRA on every frame: predicts "4" on 523 of 600 rows at N >= 16.
+  - Reading: on VNBench the count wall behind the gate is mild in the tested range (k <= 6). On MMReD the count
+    types fail at small counts for three different reasons per reader, and long-N cells are dominated by answers
+    above 16; they are not a clean measurement of aggregation over many frames.
+- **RESULTS draft:** `docs/RESULTS_DRAFT_2026-12-12.md` (untracked, for Tal's review; `RESULTS.md` untouched).
