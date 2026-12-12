@@ -1143,3 +1143,16 @@ and report) or `inconclusive` (with the reason).
 - **Verdict.** No band (extension cells, Tal 2026-12-11). No stop condition. Open for Tal: whether the first / last
   rule enters the method (a mini-plan for a port into `experiments/select_frames.py`, after the running jobs) or is
   reported as an analysis of the read's k-wall; whether the question-index rule is reported at all.
+
+## 2026-12-12 10:25 — Tal's decision on E2; trainer progress
+
+- **Decision (Tal, 2026-12-12): the first / last rule stays an analysis, not part of the method.** No port into
+  `experiments/select_frames.py`; `outputs/mechanism/e2_rules/build_rule_kept.py` and
+  `outputs/mechanism/e1_readers/e_tables.py` stay prototypes beside their outputs. In the paper the E2 numbers
+  support "the oracle read falls with N on the trigger types because the read must choose among k kept frames";
+  the method row stays fence + probe gate + frozen re-read.
+- **B1 8-epoch trainers, validation accuracy per finished epoch (600 rows), Restarts = 0 on all three:**
+  seed 0 (350146) 0.700 / 0.750 / 0.750 / 0.762 / 0.752; seed 1 (350147) 0.613 / 0.717 / 0.723 / 0.677;
+  seed 2 (349460) 0.698 / 0.698 / 0.732 / 0.732. About 8.6 h per epoch on seeds 0 and 1 and 9.9 h on seed 2:
+  expected end 2026-12-13 about 12:00 (seeds 0, 1) and 19:00 (seed 2). The pass rule of 2026-12-10 11:30 is applied
+  when they end, not before.
