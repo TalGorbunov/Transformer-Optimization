@@ -1265,3 +1265,14 @@ and report) or `inconclusive` (with the reason).
 
   The five read jobs wait on `--dependency=afterok:352927`. If a gates command fails they never start
   (reason DependencyNeverSatisfied): cancel, fix, resubmit.
+
+## 2026-12-12 13:05 — D1: gates fitted (352927 COMPLETED, 1:02 h, n322, chain 14/14); read jobs starting
+
+- Training captures: `d1_herbench/train/three_N16` 451 rows (5,328 + held-out frames), `train/all_N16` 1,820 rows.
+  Ten gates: `d1_herbench/gates/{three,all}/seed0/fold{0..4}.npz`.
+- `gate_fit`'s own held-out report per fold (a validation split inside each fit, not the fold's held-out videos):
+  three-task set, fold 0: AUC 0.83, recall 0.49, specificity 0.91 at the default threshold; all-task set, fold 0:
+  AUC 0.75, recall 0.48, specificity 0.86. The probe on HERBench is far weaker than on VNBench (0.999) or MMReD
+  (0.998); the reads decide what that costs.
+- Start checks: 352927, 352928 (`d1_N8`, n310, 13:00), 352929 (`d1_N16`, n310, 13:00): `verify_submit.sh` PASS.
+  352930-32 pending on Resources / Priority.
