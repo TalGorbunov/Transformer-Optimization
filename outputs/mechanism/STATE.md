@@ -1282,3 +1282,38 @@ and report) or `inconclusive` (with the reason).
 - 352928 `d1_N8` and 352929 `d1_N16` 13:00 n310 · 352930 `d1_N32` 13:04 n321 · 352931 `d1_N64` 13:16 n311 ·
   352932 `d1_N128` 13:26 n321. `verify_submit.sh` PASS on each (`--frame-set 512`, the job's `--n-frames`).
 - n321 is an owner node: a preempted chain requeues and skips the commands that hold `.chain_done`.
+
+## 2026-12-12 17:25 — D1 landed (352927-352932): on HERBench the oracle read is flat in N; the HERBench-only gate recovers about half of it on TSO and misses the pass rule at N = 128
+
+- **Jobs:** all COMPLETED, every chain 7/7 (gates 14/14): `d1_N8` 0:28 h n310 · `d1_N16` 0:48 h n310 · `d1_N32`
+  0:58 h n321 · `d1_N64` 1:53 h n311 · `d1_N128` 3:32 h n321. No preemption. 8.6 GPU-hours with the gates job.
+  Every read: parse failures 0, no row too long, one run dir per cell.
+- **Table:** `outputs/mechanism/d1_herbench/D1_TABLES.md` (script `d1_tables.py` beside it; paired bootstrap over
+  rows, 10,000 resamples). Rows: TSO 152, FAM 158, AC 128 / 141 / 144 / 144 / 144.
+- **The screen on every row (frozen 7B, 512 px frames, N = 8 / 16 / 32 / 64 / 128):**
+  - `TSO` P 0.559 / 0.441 / 0.342 / 0.296 / 0.309; O 0.697 / 0.697 / 0.691 / 0.697 / 0.691.
+  - `AC` P 0.688 / 0.631 / 0.597 / 0.424 / 0.292; O 0.906 / 0.844 / 0.819 / 0.826 / 0.819.
+  - `FAM` P 0.722 / 0.639 / 0.633 / 0.595 / 0.601; O 0.722 at every N.
+  - O - P at N = 128: TSO +0.382 [+0.289, +0.467], AC +0.528 [+0.444, +0.611], FAM +0.120 [+0.044, +0.196].
+  The plain read falls with N and the read of the true evidence frames does not: on natural video too, the fall
+  is removed by hiding the other frames.
+- **The gates (seed 0, 5 folds by video):**
+  - `TSO`, all-task gate: 0.559 / 0.572 / 0.586 / 0.507 / 0.487; G - P +0.000, +0.132 [+0.039, +0.224], +0.243
+    [+0.158, +0.329], +0.211 [+0.118, +0.303], +0.178 [+0.105, +0.257]; share of O - P 0.00 / 0.51 / 0.70 / 0.52 /
+    0.47. Three-task gate: 0.487 / 0.520 / 0.500 / 0.461 / 0.447; share at N = 64 / 128 0.41 / 0.36.
+  - `AC`: below the plain read at N <= 32 (all-task gate -0.234, -0.142, -0.097), level at 64, +0.181 [+0.097,
+    +0.264] at 128 (share 0.34). The gate keeps nothing on 51 of 128 rows at N = 8 and misses 1.1 of 1.8
+    evidence frames at long N.
+  - `FAM`: below plain at N = 8 (-0.127), within noise of plain from N = 16; misses 1.9-2.2 of 4 evidence frames.
+  - What the gates do per question on `TSO`: miss 0.7-0.8 of the 4 evidence frames at every N and keep false
+    frames in proportion to N (all-task gate 0.4 / 1.0 / 3.1 / 7.0 / 14.3). The gated read is flat in N like the
+    oracle's, at a lower level.
+- **Verdict against the pass rule** (TSO, N = 64 and 128, G - P at least half of O - P, interval excluding 0):
+  the all-task gate meets it at N = 64 (share 0.52) and misses it at N = 128 (0.47); the three-task gate misses
+  it at both. Every TSO interval from N = 16 on excludes 0 for the all-task gate. **Not passed as stated.**
+- **Reading.** HERBench `TSO` and `AC` are a second dataset, on natural video, where the fall with N is the main
+  problem (oracle evidence). What limits the method there is the probe: evidence in natural video is found at AUC
+  0.92-0.96 (TSO) and 0.73-0.81 (AC), against 0.999 on VNBench, and a fixed threshold lets false frames grow with N.
+  One fold seed; no claim on spread yet.
+- Open for Tal (nothing is changed without the word): report HERBench as oracle evidence for the mechanism with the
+  gate as a partial result, or work on the gate for natural video (which would touch the method).
