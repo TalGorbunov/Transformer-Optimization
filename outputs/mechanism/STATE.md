@@ -1203,3 +1203,19 @@ and report) or `inconclusive` (with the reason).
     with N is the main problem.
 - Reading: on natural video the same two task families as on VNBench (counting, ordering) fall with N and are
   recovered by the oracle read. What failed in October was the gate's recall and threshold transfer, not the read.
+
+## 2026-12-12 14:10 — benchmark search returned (two subagents; no GPU)
+
+- Reports kept as returned: `outputs/mechanism/dataset_screen/SEARCH_needle_multiimage_2026-12-12.md`,
+  `outputs/mechanism/dataset_screen/SEARCH_natural_video_2026-12-12.md`. Numbers in them were read through a page
+  summariser and are not verified against the PDFs: nothing from them is cited until checked.
+- Candidates that pass the screen on paper: **LongVideoBench val + KFS-Bench segment labels** (1,291 labelled
+  questions, 330 multi-scene; reported on Qwen2.5-VL-7B at 64 frames: uniform 59.5, evidence-only 81.6; 162 GB,
+  gated, val only); **CG-Bench** (12,129 questions with clue intervals, 1,342 multi-clue; clue-only 43-58 % against
+  31-45 % on the full video for other models; 411 GB); **Visual Haystacks** (images, yes / no; a published fall
+  with the number of images on Qwen2-VL-7B; the 2-3 needle track is near chance on the evidence alone).
+  **MLVU** action count / order matches VNBench's design but releases no insertion positions.
+- Blocker for any new download: `/rg` has 81 GB free of 7.0 T (99 % full).
+- Already landed and passing the screen: HERBench `TSO` / `AC` (entry above).
+- Proposed to Tal (waiting for the word): step 1 = a HERBench-only gate behind the two-pass read on `TSO`, `AC`,
+  `FAM`; step 2 = LongVideoBench + KFS labels if disk space is found.
