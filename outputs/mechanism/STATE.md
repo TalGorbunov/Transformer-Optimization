@@ -1317,3 +1317,30 @@ and report) or `inconclusive` (with the reason).
   One fold seed; no claim on spread yet.
 - Open for Tal (nothing is changed without the word): report HERBench as oracle evidence for the mechanism with the
   gate as a partial result, or work on the gate for natural video (which would touch the method).
+
+## 2026-12-12 17:45 — Tal: log the HERBench oracle evidence; explore the gate on natural video. Stage A (CPU) submitted
+
+- **Tal 2026-12-12:** "these results are very promising i think we should log this oracle evidence for the mechanism
+  but also explore on the gate for the natural [video]". Done now: the oracle table and the partial gate result are
+  in the RESULTS draft (`docs/RESULTS_DRAFT_2026-12-12.md`, section 3 and the limits). `RESULTS.md` itself is not
+  touched: its rebuild waits for Tal's review of the draft (asked again).
+- **Where the gated read loses on `TSO`** (all-task gate, from the stored `eval.csv`): at N = 128, questions with
+  every evidence frame kept (71) score 0.51 against the oracle's 0.70 on the same rows; with one frame missed (57)
+  0.56 against 0.70; with two or more missed (24) 0.25 against 0.62. Inside "nothing missed", 0-2 false frames give
+  0.88-1.00 (10 rows over N = 64, 128) and 3 or more give 0.38-0.60. Both errors cost; false frames cost as much
+  as misses. On `AC`, rows whose one labelled frame is missed still score 0.53 at N = 128 (plain 0.29): the kept
+  "false" frames often sit next to the labelled moment, so the point labels under-count the evidence there.
+- **Record from October that bounds the options** (memory + `docs/GATE_DESIGN_2026-10-14.md`): the HERBench probe
+  has no better layer (AUC plateau L21-28); action tasks stay at 0.72-0.76 at every layer on single frames;
+  an MLP head adds 0.2 pt; rank-and-extend reads lost to the threshold on VNBench; ranking transfers, a threshold
+  does not; clip units lifted the model's own yes / no AUC on `AC` 0.67 -> 0.76.
+- **Stage A (CPU, no method change, no GPU): keep rules on the fitted probe's scores.**
+  `outputs/mechanism/d1_herbench/gate_rules/rule_frontier.py` scores every frame of the five test captures with its
+  video's held-out all-task gate and applies: the fitted threshold (anchor: must equal `select_frames`' kept sets),
+  thresholds 1 / 2 / 3, a prior-shifted threshold ln(N / 16) (fitted at N = 16; with a fixed number of evidence
+  frames the prior odds fall as 1 / N), top-4 / top-8, a per-question z-score rule, and "keep at least the best
+  frame" variants. Output: `gate_rules/all_seed0/RULES.md`, `scores.npz`, `kept/<rule>/N<N>.csv` (ready for
+  `evaluate.py --kept-from`). New wrapper `sbatch/mechanism/cpu_script.sbatch` (one CPU script through
+  `run_logged`). **Job 353183** `d1_rules`, cpu-amd, 4h_0g, 1 h; pending on `QOSGrpCpuLimit` at submission.
+- Stages proposed to Tal, not started: B = re-read the kept sets of the two or three best rules (GPU, about
+  1-2 h); C = a probe on clip units for the action tasks (touches `core/`: mini-plan first).
