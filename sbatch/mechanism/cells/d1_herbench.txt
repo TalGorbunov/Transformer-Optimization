@@ -1,0 +1,24 @@
+# MECHANISM D1 (2026-12-12), HERBench lite_v2 planted N=$N (8 | 16 | 32 | 64 | 128), Qwen-7B, 512 px frames, every
+# TSO / AC / FAM row: is the fall with N removed by a gate fitted on HERBench alone?
+#   P        the plain read of all N frames
+#   O        the two-pass read behind the oracle labels (fenced scan + the labelled frames read again)
+#   capture  the fenced scan's L20 slot states of every row (one scan serves every gate)
+#   G_<set>  the two-pass read behind held-out gates: a row is read behind the gate that never saw its video
+#            (gates/<set>/seed0 of cells/d1_herbench_gates.txt; <set> = three: fitted on these three tasks,
+#            all: fitted on every task)
+# Submit: sbatch/mechanism/chain.sbatch with N exported, after the gates cell (--dependency=afterok).
+D=$OUT_BASE/d1_herbench
+HB=--dataset herbench --backbone qwen2.5-vl-7b --data-root data/herbench_v2 --split test --frame-set 512 \
+   --protocol planted --max-seq-tokens 60000
+SCAN=--arm fenced_qfirst --fast --hs-layers 20 --limit 100000
+C=$D/N$N
+ROWS=--qtypes TSO AC FAM --n-frames $N
+READ=$HB $ROWS --max-new-tokens 8
+
+experiments/evaluate.py $READ --arm plain --output $C/P
+experiments/evaluate.py $READ --arm gated --fast --two-pass --output $C/O
+experiments/gate_capture.py $HB $ROWS $SCAN --output $C/capture
+experiments/select_frames.py gate --capture $C/capture --folds-dir $D/gates/three/seed0 --output $C/select/three
+experiments/select_frames.py gate --capture $C/capture --folds-dir $D/gates/all/seed0 --output $C/select/all
+experiments/evaluate.py $READ --arm plain --two-pass --kept-from $C/select/three/*/kept.csv --output $C/G_three
+experiments/evaluate.py $READ --arm plain --two-pass --kept-from $C/select/all/*/kept.csv --output $C/G_all

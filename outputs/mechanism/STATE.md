@@ -1097,7 +1097,7 @@ and report) or `inconclusive` (with the reason).
   `.chain_done` marker, so a requeue costs at most the command in flight; no action.
 - Next: tables when the jobs end (waiter on the six ids; 32B jobs have a 9 h wall, LoRA jobs 12 h).
 
-## 2026-12-11 23:50 — E1 / E2 landed (351698-351703): the first / last rule is the large effect; a larger frozen reader is a small one
+## 2026-12-11 23:25 — E1 / E2 landed (351698-351703): the first / last rule is the large effect; a larger frozen reader is a small one
 
 - **Jobs.** 351698 (32B on oracle sets, 4:01 h, n309) and 351699 (32B on gate sets, 4:14 h, n313) COMPLETED, chain
   10/10 each. 351700 (7B, 30 commands) was preempted twice on n321 (owner node) and finished on n307, chain 30/30;
@@ -1157,7 +1157,7 @@ and report) or `inconclusive` (with the reason).
   expected end 2026-12-13 about 12:00 (seeds 0, 1) and 19:00 (seed 2). The pass rule of 2026-12-10 11:30 is applied
   when they end, not before.
 
-## 2026-12-12 12:30 — count-axis analysis of stored runs; RESULTS draft for Tal (no new job)
+## 2026-12-12 11:13 — count-axis analysis of stored runs; RESULTS draft for Tal (no new job)
 
 - **Tal 2026-12-12:** yes to (1) a draft of a rebuilt `RESULTS.md` as a separate file for review, (2) accuracy
   against the count from stored runs. Also standing: anything that could enter the method is put to Tal first.
@@ -1179,7 +1179,7 @@ and report) or `inconclusive` (with the reason).
     above 16; they are not a clean measurement of aggregation over many frames.
 - **RESULTS draft:** `docs/RESULTS_DRAFT_2026-12-12.md` (untracked, for Tal's review; `RESULTS.md` untouched).
 
-## 2026-12-12 13:40 — dataset screen (Tal: yes): HERBench / MINERVA gap from stored runs; benchmark search started
+## 2026-12-12 11:24 — dataset screen (Tal: yes): HERBench / MINERVA gap from stored runs; benchmark search started
 
 - **Tal 2026-12-12:** direction = find datasets where the fall with N is the main problem (not a fix for the count
   wall); start a benchmark search and the HERBench / MINERVA oracle-minus-plain gap. No GPU in either.
@@ -1204,7 +1204,7 @@ and report) or `inconclusive` (with the reason).
 - Reading: on natural video the same two task families as on VNBench (counting, ordering) fall with N and are
   recovered by the oracle read. What failed in October was the gate's recall and threshold transfer, not the read.
 
-## 2026-12-12 14:10 — benchmark search returned (two subagents; no GPU)
+## 2026-12-12 11:32 — benchmark search returned (two subagents; no GPU)
 
 - Reports kept as returned: `outputs/mechanism/dataset_screen/SEARCH_needle_multiimage_2026-12-12.md`,
   `outputs/mechanism/dataset_screen/SEARCH_natural_video_2026-12-12.md`. Numbers in them were read through a page
@@ -1220,7 +1220,7 @@ and report) or `inconclusive` (with the reason).
 - Proposed to Tal (waiting for the word): step 1 = a HERBench-only gate behind the two-pass read on `TSO`, `AC`,
   `FAM`; step 2 = LongVideoBench + KFS labels if disk space is found.
 
-## 2026-12-12 14:50 — cell D1 opened (Tal: go on step 1): HERBench-only gate behind the two-pass read; S0 submitted
+## 2026-12-12 11:40 — cell D1 opened (Tal: go on step 1): HERBench-only gate behind the two-pass read; S0 submitted
 
 - **D1 design.** HERBench lite_v2, tasks `TSO` (152 rows), `AC` (144; 128 / 141 at N = 8 / 16) and `FAM` (158),
   planted sampling, the 512 px frame set of the stored plain ladder (about the token budget of the VNBench runs, so
@@ -1235,3 +1235,33 @@ and report) or `inconclusive` (with the reason).
   N = 16, plus the plain read and the fenced scan at N = 128 on 2 rows per task. **Job 352920** `s0_d1`, 2h_2g,
   1:30 h, a100-public / l40s-public / l40s-shared, log `logs/s0_d1-352920.out`, run dirs
   `outputs/_scratch/mechanism_s0/d1_herbench/`.
+
+## 2026-12-12 11:52 — D1: S0 green (352920); full run submitted (352927-352932)
+
+- **Clock note:** the four headings above this one (11:13 .. 11:40) were first written with guessed times two to
+  three hours ahead; they now carry the commit times.
+- **S0 (352920, n322, 6:57 min): CHAIN PASSED 10/10**, parse failures 0 in every read. Capture groups are video ids
+  (23 videos over 36 rows); `gate_folds` and `gate_fit --save-gate` run inside a chain; `select_frames gate
+  --folds-dir` wrote 36 rows and the two-pass read took them (the rest of the split counted as gate_skip 415).
+  N = 16, 12 rows per task: P 17/36, O 25/36, G 18/36 (two gates fitted on about 18 rows each: no reading of G
+  here). N = 128: the plain read is 23.5K-41.8K tokens and ran; the fenced scan ran (both on an L40S, 48 GB).
+  One "Logging error" traceback in the log (a library warning written to a log stream that an earlier command
+  without `--output` had closed): the command it belongs to finished and wrote its report; no such command order
+  exists in the full-run read cells.
+- **Fact about the tasks (corrects what Tal was told at 11:24):** `TSO` and `FAM` have 4 evidence moments in every
+  question; `AC` asks for a count but 115 of its 144 questions have one evidence moment (k distribution 1: 115,
+  2: 9, 3: 3, 4: 1, 5-8: 13, 9-11: 3). `TSO` is the multi-frame test; `AC` is mostly find-one-moment. Reported.
+- **Full run**, `sbatch/mechanism/chain.sbatch`, frozen 7B, 512 px frames, every TSO / AC / FAM row (454; 451 at
+  N = 16), partitions a100-public / l40s-public / l40s-shared unless noted:
+
+  | job | name | cell file | QOS, wall | writes |
+  |---|---|---|---|---|
+  | 352927 | `d1_gates` | `cells/d1_herbench_gates.txt` | 12h_4g, 3 h | `d1_herbench/train/{three,all}_N16`, `d1_herbench/gates/{three,all}/seed0` |
+  | 352928 | `d1_N8` | `cells/d1_herbench.txt`, N=8 | 12h_4g, 3 h | `d1_herbench/N8/{P,O,capture,select,G_three,G_all}` |
+  | 352929 | `d1_N16` | same, N=16 | 12h_4g, 3 h | `d1_herbench/N16/...` |
+  | 352930 | `d1_N32` | same, N=32 | 24h_1g, 4 h | `d1_herbench/N32/...` |
+  | 352931 | `d1_N64` | same, N=64 | 24h_1g, 6 h | `d1_herbench/N64/...` |
+  | 352932 | `d1_N128` | same, N=128 | 24h_1g, 10 h, l40s only (the smoke proved 48 GB) | `d1_herbench/N128/...` |
+
+  The five read jobs wait on `--dependency=afterok:352927`. If a gates command fails they never start
+  (reason DependencyNeverSatisfied): cancel, fix, resubmit.
