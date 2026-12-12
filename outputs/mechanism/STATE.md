@@ -1178,3 +1178,28 @@ and report) or `inconclusive` (with the reason).
     types fail at small counts for three different reasons per reader, and long-N cells are dominated by answers
     above 16; they are not a clean measurement of aggregation over many frames.
 - **RESULTS draft:** `docs/RESULTS_DRAFT_2026-12-12.md` (untracked, for Tal's review; `RESULTS.md` untouched).
+
+## 2026-12-12 13:40 — dataset screen (Tal: yes): HERBench / MINERVA gap from stored runs; benchmark search started
+
+- **Tal 2026-12-12:** direction = find datasets where the fall with N is the main problem (not a fix for the count
+  wall); start a benchmark search and the HERBench / MINERVA oracle-minus-plain gap. No GPU in either.
+- **Benchmark search:** two web-research subagents running (natural-video benchmarks with evidence annotations;
+  needle / multi-image benchmarks). Criteria: frame-level evidence labels, several evidence frames per question,
+  plain falls with N while the evidence-only read does not, automatic scoring, data available now.
+- **Gap table (stored runs of 2026-09-28 .. 2026-10-15):** `outputs/mechanism/dataset_screen/GAP_herbench_minerva.md`
+  (script `gap_tables.py` beside it; paired bootstrap, 10,000 resamples).
+  - HERBench, planted, 50 rows per task. Two tasks carry the whole fall with N, and both need several frames:
+    `AC` (action count) P 0.68 / 0.66 / 0.58 / 0.46 / 0.30 at N = 8..128, E 0.68, T 0.04; at N = 64 (1 MP) O 0.70
+    against P 0.30: +0.40 [+0.26, +0.54]. `TSO` (shot ordering, 4 evidence frames) P 0.60 / 0.50 / 0.42 / 0.36 /
+    0.38, E 0.74, T 0.14; O 0.74 against P 0.38: +0.36 [+0.22, +0.50]. `FAM` +0.12 [+0.02, +0.24], `ASII` +0.08.
+    The other seven tasks are flat in N: text-answerable (`AG*`, T 0.72-0.84) or not read on the evidence alone
+    (`MEGL`, `MPDR`, `SVA`: E = T). Pooled O - P +0.07 [+0.03, +0.11].
+  - The October union gate at N = 64: `TSO` 0.62 (between P 0.38 and O 0.74); `AC` 0.06 (it kept 0.08 frames per
+    question: the threshold, fitted on three datasets, closed). Stored per-task probe AUC at L20 (5-fold by
+    video): TSO 0.91, AC 0.70. A HERBench-only gate behind a two-pass read was never run.
+  - Full HERBench lite_v2 has 144 `AC` and 152 `TSO` rows (158 `FAM`).
+  - MINERVA, planted N = 64: pooled O - P +0.04 [0.00, +0.09]; `reading` +0.18 [+0.04, +0.32], `counting` +0.12
+    [0.00, +0.24]. Evidence labels are parsed from reasoning traces (a lower bound). Not a dataset where the fall
+    with N is the main problem.
+- Reading: on natural video the same two task families as on VNBench (counting, ordering) fall with N and are
+  recovered by the oracle read. What failed in October was the gate's recall and threshold transfer, not the read.
