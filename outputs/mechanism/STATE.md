@@ -1702,3 +1702,29 @@ and report) or `inconclusive` (with the reason).
   0.497. For scale, the 3-epoch mean of three seeds was 0.798 / 0.725 / 0.606 / 0.518 / 0.426. No verdict before
   all three seeds are in.
 - Learning-curve jobs 354720 (GPU node, 2h_2g) and 354721 (cpu-amd) still pending (Priority / QOSGrpCpuLimit).
+
+## 2026-12-13 21:15 — D1 learning curve landed (354720): the HERBench probe is not limited by the number of training videos
+
+- The race: 354720 (GPU node n312 for its CPUs, 2h_2g) started 21:06 after 3 h 50 min pending and COMPLETED in
+  6 min 33 s; 354721 (cpu-amd) cancelled by the watcher, never started. Output
+  `outputs/mechanism/d1_herbench/probe_diag/data_limit1/DATA_LIMIT.md` (part A only; part B is in STATE 2026-12-13).
+- **Held-out ranking AUC at N = 128 (frames of five folds pooled), linear probe at C = 0.0003, by share of each
+  fold's training videos:**
+
+  | training videos | TSO | FAM | AC |
+  |---|---|---|---|
+  | 6 | 0.938 | 0.758 | 0.834 |
+  | 12 | 0.954 | 0.769 | 0.847 |
+  | 25 | 0.952 | 0.787 | 0.858 |
+  | 38 | 0.954 | 0.797 | 0.868 |
+  | 50 | 0.955 | 0.799 | 0.866 |
+
+  C = 0.003 gives the same shape, 0.002-0.009 lower at 50 videos.
+- **Reading:** TSO is flat from 12 videos on. FAM and AC still rise, but the last doubling (25 -> 50 videos) adds
+  +0.012 and +0.008 and the last step (38 -> 50) +0.002 and -0.002. Extrapolating the last doubling, another 50
+  videos would add about 0.01: no amount of same-kind data brings FAM (0.80) or AC (0.87) near TSO, and TSO at
+  0.955 already misses the exact set. With the earlier results (regularisation +0.04 to +0.11, MLP / relational
+  heads +0.00) the three cheap levers on the probe (data, regularisation, head) are exhausted: what limits the
+  HERBench gate is what the layer-20 end-of-frame state holds about "is this frame evidence", one frame at a time.
+- Caveat: one seed of the video subsets per fold; differences under 0.005 are not resolved.
+- Nothing submitted from this. Gate options that remain (sub-query gate, clip unit) need a mini-plan and Tal's word.
