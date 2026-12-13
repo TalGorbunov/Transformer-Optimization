@@ -1547,3 +1547,20 @@ and report) or `inconclusive` (with the reason).
   12 h wall: **354175** `b1_ev8_s0` (N = 8..64, 24h_4g), **354176** `b1_ev8_s0_N128` (24h_1g), **354177**
   `b1_ev8_s1`, **354178** `b1_ev8_s1_N128` -> `outputs/mechanism/b1_lora/eval_ep8/seed<s>/`; logs
   `logs/<name>-<job>.out`. Seed 2 follows when its trainer ends.
+
+## 2026-12-13 16:40 — Tal: "is there no way to have a gate that reaches the oracle?" Two more checks on stored data
+
+- **Where the gates' false frames are (run on the login node: it reads json and csv only), N = 128, share of kept
+  non-evidence frames within 2 / 5 / 10 s of an evidence moment of the same question** (in brackets the same share
+  among every non-evidence frame of the sample): `TSO` regularised gate 0.20 / 0.39 / 0.61 (0.09 / 0.25 / 0.49),
+  D1 gate 0.16 / 0.33 / 0.58; `FAM` 0.02 / 0.08 / 0.16 (0.01 / 0.03 / 0.06); `AC` 0.01 / 0.11 / 0.25 (0.00 / 0.02 /
+  0.05). The false frames are enriched near the evidence (about twice the base rate on `TSO`), but four in five
+  of them on `TSO` and nearly all on `FAM` / `AC` are more than 2 s away: the misses are not label noise around
+  the annotated moments.
+  **This corrects the entry of 2026-12-12 17:45**, which guessed that on `AC` "the kept false frames often sit next
+  to the labelled moment": they do not (9 % within 10 s for the D1 gate); the `AC` reads are explained by the
+  count of frames shown (entry of 2026-12-13 10:25).
+- **Learning curve at the tuned regularisation** (`probe_diag/data_limit.py`, part A; the curve of run1 was at
+  C = 1, where over-fitting hides the effect of data): C = 0.0003 and 0.003, 1/8 .. all of each fold's training
+  videos, held-out AUC at N = 128. **Job 354628** `d1_data_limit` (same wrapper on a GPU node, 3 h wall, expected
+  about 20 min) -> `probe_diag/data_limit1/DATA_LIMIT.md`.
