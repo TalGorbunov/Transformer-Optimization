@@ -1728,3 +1728,22 @@ and report) or `inconclusive` (with the reason).
   HERBench gate is what the layer-20 end-of-frame state holds about "is this frame evidence", one frame at a time.
 - Caveat: one seed of the video subsets per fold; differences under 0.005 are not resolved.
 - Nothing submitted from this. Gate options that remain (sub-query gate, clip unit) need a mini-plan and Tal's word.
+
+## 2026-12-13 22:35 — B1: 8-epoch test ladder complete for seeds 0 and 1; seed 2 evaluations pending
+
+- 354175 / 354176 (seed 0) and 354177 / 354178 (seed 1) COMPLETED, exit 0 (6:09, 7:30, 8:42, 5:52 h). Run dirs
+  `outputs/mechanism/b1_lora/eval_ep8/seed<s>/seq_len_<N>_test/<stamp>_faithful`. Plain LoRA, every frame, the
+  paper's layout, 1,200 rows per split, 24 question types pooled:
+
+  | | N = 8 | 16 | 32 | 64 | 128 |
+  |---|---|---|---|---|---|
+  | seed 0 (best epoch 6) | 0.899 | 0.797 | 0.623 | 0.528 | 0.482 |
+  | seed 1 (best epoch 5) | 0.858 | 0.796 | 0.673 | 0.559 | 0.497 |
+  | mean of the two | 0.878 | 0.796 | 0.648 | 0.544 | 0.490 |
+  | 3-epoch adapters, mean of three seeds | 0.798 | 0.725 | 0.606 | 0.518 | 0.426 |
+
+- Reading so far (two seeds, no verdict): five more epochs lift the level by +0.08 at N = 8 and +0.03 to +0.07
+  at N >= 32; the fall from N = 8 to N = 128 is 0.39 (3 epochs: 0.37). The level moves, the fall does not shrink.
+- Seed 2 evaluations 354938 / 354939 pending on Priority; every public GPU is in use and the scheduler's estimate
+  is 2026-12-18 (such estimates have been far too late before: 354720 started after 4 h against an estimate of
+  days). Left as submitted; checked again at the next wake-up of the waiter.
