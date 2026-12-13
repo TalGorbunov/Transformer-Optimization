@@ -1617,3 +1617,25 @@ and report) or `inconclusive` (with the reason).
 - **Reading:** the D1 gate's 47-57 % of the oracle gain on HERBench TSO is above what is published for natural
   video, with the caveats that it uses frame-level labels from the same benchmark and is one task. "Does not reach
   the oracle on natural video" is the state of the field, not a defect peculiar to this gate.
+
+## 2026-12-13 17:55 — Visual Haystacks check returned: usable as a confirmation row; three papers of Oct-Nov 2026 are new closest prior art
+
+- **Report:** `outputs/mechanism/dataset_screen/SEARCH_visual_haystacks_2026-12-13.md` (unverified against the
+  PDFs by us; the three follow-up papers have not been read yet).
+- **As a dataset:** single-needle is a dilution setting (7-8B models 81-88 % at N = 1 -> 53-58 % at N = 50; the
+  needle alone restores about 0.89), data are small (COCO 2017, about 19 GB; annotations MIT). Catches: no train
+  split (a gate needs its own training questions); negatives are not nested across N; files sorted by answer;
+  position effects of 10-25 points; the ceiling is about 0.8-0.9; published in-model selection finds the needle
+  on 0.83 of questions at N = 10 and less at larger N, so a gate would limit there; the multi-needle track is near
+  chance on the needles alone.
+- **Prior art that changes the picture (to be read in full before anything is claimed):**
+  ReToken (arXiv 2607.28627, 2026-10: a learned relevance token on a frozen VLM, top-1 image, answers from its
+  cache, with an oracle row); GAVR (arXiv 2611.40510, 2026-11-30: frozen, training-free select-verify-re-read,
+  an accuracy decomposition coverage x verification x readout, and a stylized dilution model
+  Delta_N = Delta_1 / (1 + (N - 1) rho)); "Heads That Write, Not Just Point" (arXiv 2611.04903, 2026-11-03: a
+  needle-pointing attention head with causal ablations across N). These touch the mechanism claim itself (a
+  1/N-type dilution law and causal tests on a frozen VLM), on images and single evidence. What they do not have,
+  as far as the report goes: a law measured on attention mass, video, several evidence frames (k), the position
+  control, the scale / fine-tuning slope results.
+- **Proposed to Tal:** read the three papers in full and write a claim-by-claim comparison before any new
+  experiment or dataset work.
