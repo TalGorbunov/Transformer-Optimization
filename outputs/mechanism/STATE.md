@@ -1639,3 +1639,29 @@ and report) or `inconclusive` (with the reason).
   control, the scale / fine-tuning slope results.
 - **Proposed to Tal:** read the three papers in full and write a claim-by-claim comparison before any new
   experiment or dataset work.
+
+## 2026-12-13 18:24 — prior-art comparison (Tal: "yes start the comparison, is our paper invalidated?"): not invalidated, contributions to be redrawn
+
+- Three readers (subagents; papers read in full from local extractions checked against the arXiv HTML): GAVR
+  (arXiv 2611.40510v1, 2026-11-30) and ReToken (2607.28627, v1 2026-07-30, "Accepted to NeurIPS 2026"); "Heads That
+  Write, Not Just Point" (2611.04903v1, "Accepted to NeurIPS 2026") plus neighbours; a third reader is on Ge et
+  al. (2606.16353, "NeurIPS 2026"), Li et al. (2611.24267) and Ghaffari et al. (2609.22101).
+- **Document:** `docs/PRIOR_ART_VHS_SELECTION_2026-12-13.md` (untracked, for Tal; quotes are the readers', to be
+  checked against the PDFs before use).
+- **Verdict so far, by claim:**
+  - Share law: the functional form cannot be claimed (for one evidence item it is softmax algebra with a constant
+    logit gap; in print as theory or stylized model: Velickovic et al. 2024 Lemma 2.1, Ge et al. 2026 Prop. 2 for
+    video in the Qwen2.5-VL-7B setting, GAVR Eq. 5 "a model, not a law", Ghaffari et al. 2026). Still ours as far as
+    read: the measurement on attention mass against N on two frozen video-LLMs, the constancy of the preference in
+    N, the k term, the fixed sink share, the failed three-group law.
+  - Influence exponent and its prediction from the law: nothing found.
+  - Gate + re-read: the idea and a plain / selector / oracle ladder exist for single-needle image haystacks
+    (MIRAGE 2024, ReToken, GAVR). Ours: flat in N and within 0.011 of the oracle, several evidence frames, video,
+    the position control.
+  - Alternatives: "an in-model signal beats SigLIP" is published (ReToken Table 2, pointer heads Table 2); the 32B
+    and the level-against-slope results are not.
+  - Limits (count decay, natural-video oracle, exact-set curve): nothing found.
+- **New questions for our own data:** (1) ReToken shows an encode-side effect (the evidence image's cached states
+  degrade when encoded among distractors: 80.7 against 87.8 at C = 50): our plain-against-oracle gap mixes it with
+  read-side dilution; (2) why the answer position and not the question's content token (pointer-heads Table 10);
+  (3) do our L20 photographs on InternVL3.5-8B show their L20-21 heads.
