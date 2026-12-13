@@ -1388,3 +1388,34 @@ and report) or `inconclusive` (with the reason).
   12h_4g, 3 h, a100-public / l40s-public / l40s-shared, log `logs/d1_rules_read-353918.out`, run dirs
   `outputs/mechanism/d1_herbench/rules/<rule>/N<N>/`. No separate smoke: the same command as the G reads of D1
   with another kept file; the first read's report is checked when it lands.
+
+## 2026-12-13 04:40 — D1 stage B landed (353918): "never empty" is the one rule that matters; the threshold shift and top-8 change nothing measurable
+
+- **Job 353918** `d1_rules_read` COMPLETED, 1:46 h on n309, chain 15/15, `verify_submit.sh` PASS, parse failures 0
+  and no row too long in all 15 reads. Table: `outputs/mechanism/d1_herbench/rules/RULES_READ.md` (script
+  `gate_rules/rules_read_tables.py`; paired bootstrap over rows).
+- **Accuracy, N = 8 / 16 / 32 / 64 / 128** (P plain, G_all the fitted threshold of D1, O oracle):
+  - `AC`: P 0.688 / 0.631 / 0.597 / 0.424 / 0.292; G_all 0.453 / 0.489 / 0.500 / 0.458 / 0.472; fitted threshold +
+    never empty 0.812 / 0.695 / 0.618 / 0.507 / 0.507; ln(N / 16) threshold + never empty 0.766 / 0.695 / 0.688 /
+    0.528 / 0.549; top-8 0.688 / 0.603 / 0.549 / 0.472 / 0.389; O 0.906 / 0.844 / 0.819 / 0.826 / 0.819.
+    Never-empty against G_all: +0.359 [+0.27, +0.45] at N = 8, +0.206, +0.118, +0.049, +0.035 (every interval
+    excludes 0). Against plain: +0.125 [+0.05, +0.20] at N = 8, +0.064, +0.021, +0.083, +0.215 [+0.13, +0.30].
+    The gate on `AC` was below plain only because 40 % of its kept sets were empty at N = 8 (question-only reads).
+  - `TSO`: 0.559 / 0.572 / 0.592 / 0.507 / 0.487 (never empty = G_all: no empty sets there); shift 0.586 / 0.572 /
+    0.553 / 0.526 / 0.493; top-8 0.559 / 0.553 / 0.539 / 0.520 / 0.520; O 0.69-0.70. No rule differs from G_all
+    beyond noise (largest: top-8 +0.033 [-0.04, +0.11] at N = 128). The frontier of stage A is flat for the read.
+  - `FAM`: every rule within 0.02 of G_all except top-8 at N = 8 (= the plain read); the gate equals plain from
+    N = 16 and the oracle gain (+0.12) is not touched.
+  - Pooled: P 0.655 / 0.570 / 0.524 / 0.441 / 0.405; G_all 0.541 / 0.563 / 0.562 / 0.540 / 0.526; shift + never
+    empty 0.644 / 0.625 / 0.615 / 0.570 / 0.553 (against plain -0.011 [-0.06, +0.03], +0.055, +0.090, +0.130,
+    +0.148 [+0.10, +0.19]); O 0.767 / 0.752 / 0.742 / 0.747 / 0.742.
+  - The ln(N / 16) shift against the fitted threshold, both never empty, pooled: -0.002, 0.000, +0.011, +0.018,
+    +0.015, every interval holding 0.
+- **Reading.** (1) One zero-parameter rule, "keep the best frame when nothing passes", removes the gate's loss at
+  short N and puts it at or above plain at every N on `AC` and pooled. (2) Nothing done to the threshold moves
+  `TSO`: with a ranking AUC of 0.92 the read gets the same from 8 kept frames as from 17. The pass rule on `TSO`
+  stays unmet as a clean result (top-8 reaches 0.56 / 0.55 of the oracle gain at N = 64 / 128, a post-hoc pick
+  within noise of G_all). (3) What is left against the oracle (0.55 vs 0.74 pooled at N = 128) is the probe's
+  ranking of natural evidence: `AC` 0.75, `FAM` 0.72, `TSO` 0.92.
+- **Open for Tal:** whether "never empty" enters the method's keep rule (it would need its effect checked on VNBench
+  and MMReD first: an analysis of stored captures plus short reads); whether the clip-unit probe is worth two days.
