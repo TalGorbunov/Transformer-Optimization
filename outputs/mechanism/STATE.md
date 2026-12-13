@@ -1665,3 +1665,24 @@ and report) or `inconclusive` (with the reason).
   degrade when encoded among distractors: 80.7 against 87.8 at C = 50): our plain-against-oracle gap mixes it with
   read-side dilution; (2) why the answer position and not the question's content token (pointer-heads Table 10);
   (3) do our L20 photographs on InternVL3.5-8B show their L20-21 heads.
+
+## 2026-12-13 18:29 — prior-art comparison complete: the formula is standard, the measurement and the exponent are ours
+
+- Third reader returned (Ge et al. 2606.16353 v2 read in full; Li et al. 2611.24267 v2 from its LaTeX source;
+  Ghaffari et al. 2609.22101 v1). Added to `docs/PRIOR_ART_VHS_SELECTION_2026-12-13.md` (untracked, for Tal).
+- Ge et al. (frozen Qwen2.5-VL-7B with trained memory modules, streaming video): Proposition 2 is the k = 1 share
+  law as a lower bound, derived by softmax algebra; nothing measured inside the model; used as motivation. Li et
+  al. (LoRA-tuned agent): an identity that gives the count-weighted form; nothing measured; its three-group
+  partition implies a shrinking non-visual share, the opposite of our fixed sink fraction. Ghaffari et al. (text):
+  an accuracy bound through the maximum distractor logit (a rival mechanism to mean dilution); internal
+  measurement of standardised distractor scores at N = 20 / 50 / 100, never the evidence share; a BM25 gate with a
+  re-read on GPT-4.1 (gated flat near 0.71 where raw falls 0.69 -> 0.595; +0.070 [0.000, +0.140] at fixed recall).
+- **Final verdict on the share law:** functional form not claimable (cite Velickovic, Ge, Li, GAVR, Ghaffari);
+  measured on attention mass against N on video models: ours; constancy of the preference in N: ours and the
+  empirical content; the k algebra is not new, the measured k dependence is; the link to a causal exponent is
+  entirely ours. Gate: precedents in text (Ghaffari), streaming video with trained modules (Ge, Li) and images
+  (MIRAGE, ReToken, GAVR); not found: flat in N on a frozen video reader behind a probe on its own states, and
+  alpha = 0 under the gate.
+- **Bottom line told to Tal:** not invalidated; the claim is "we measure the standard dilution picture inside the
+  model, tie it to a causal exponent, and show what changes the slope", not "a dilution law" or "a gate".
+- Offered next: a half-page redrawn contribution list for Tal's professors. Nothing else started.
