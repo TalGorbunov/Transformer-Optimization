@@ -1489,3 +1489,23 @@ and report) or `inconclusive` (with the reason).
   (`probe_diag/probe_sweep.py`, same wrapper on a GPU node, 4 h wall, expected under 1 h): the C grid 1 .. 1e-4, 32 ..
   512 components, a task-specific fit at C = 0.01, and a **nested** row where C is chosen per fold on a fifth of
   its training videos only. Output `probe_diag/sweep1/PROBE_SWEEP.md`.
+
+## 2026-12-13 12:32 — nested sweep landed (354124); regularised gates and their re-read submitted (354164)
+
+- **Tal 2026-12-13:** "yeah do that" (refit the gates with the strength chosen inside the folds and re-read).
+- **Sweep** (354124, 0:37 h on n308): `outputs/mechanism/d1_herbench/probe_diag/sweep1/PROBE_SWEEP.md`. Held-out
+  ranking AUC at N = 128, TSO / FAM / AC: C = 1: 0.917 / 0.717 / 0.756; 0.1: 0.930 / 0.743 / 0.797; 0.01: 0.947 /
+  0.776 / 0.841; 0.001: 0.956 / 0.797 / 0.865; 0.0003: 0.955 / 0.799 / 0.866; 0.0001: 0.954 / 0.795 / 0.862.
+  Principal components 32 .. 512: 0.944-0.953 / 0.769-0.794 / 0.836-0.855 (no better than a small C).
+  **Nested row** (C chosen per fold on a fifth of its training videos: 0.001, 0.001, 0.0001, 0.0001, 0.0003):
+  0.956 / 0.795 / 0.866, the same as the best fixed value, so the gain is not a selection effect. Task-specific
+  fit at C = 0.01: 0.952 / 0.766 / 0.852.
+- **Strength for the gates:** the inner-validation AUC averaged over the five folds is highest at C = 0.0003
+  (0.857; 0.001: 0.855; 0.0001: 0.855; 1: 0.757): a choice made on training videos only.
+- **Job 354164** `d1_regularised`: `sbatch/mechanism/cells/d1_regularised.txt` with PROBE_C=0.0003 (dry-run read, 16
+  commands): the same deal of videos into folds, `gate_fit.py --C 0.0003 --save-gate` per fold, `select_frames
+  gate` on the stored test captures with the method's own rule (score > 0), the two-pass read at N = 8..128.
+  12h_4g, 3 h, a100-public / l40s-public / l40s-shared; log `logs/d1_regularised-354164.out`; outputs
+  `d1_herbench/gates/all_C0.0003/seed0`, `d1_herbench/regularised/C0.0003/{select,G}/N<N>`.
+- Risk noted before the result: a strongly regularised logistic is less confident, so at the unchanged cut
+  (probability 0.5) it may keep fewer frames; the selection reports are read first.

@@ -1,0 +1,38 @@
+# MECHANISM D1, regularised probe (2026-12-13; Tal: refit the gates with the regularisation strength chosen inside
+# the folds and re-read). The same linear L20 probe as cell D1 with LogisticRegression C = $PROBE_C in place of 1
+# (gate_fit.py --C; probe_diag/sweep1 chooses the value on training videos only). Same training capture, same deal
+# of the videos into 5 folds (gate_folds.py, seed 0), the stored test captures of cells/d1_herbench.txt, then the
+# two-pass read of every TSO / AC / FAM row at N = 8..128.
+# Submit: sbatch/mechanism/chain.sbatch with PROBE_C exported (for example PROBE_C=0.01).
+D=$OUT_BASE/d1_herbench
+G=$D/gates/all_C$PROBE_C/seed0
+R=$D/regularised/C$PROBE_C
+HB=--dataset herbench --backbone qwen2.5-vl-7b --data-root data/herbench_v2 --split test --frame-set 512 \
+   --protocol planted --max-seq-tokens 60000 --qtypes TSO AC FAM --max-new-tokens 8 --arm plain --two-pass
+
+experiments/gate_folds.py --capture $D/train/all_N16 --folds 5 --seed 0 --output $G
+experiments/gate_fit.py --runs $D/train/all_N16/2* --C $PROBE_C --save-layer 20 \
+    --save-gate $G/fold0.npz --train-groups-file $G/fold0_train_groups.txt \
+    --out $G/fit_fold0.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --C $PROBE_C --save-layer 20 \
+    --save-gate $G/fold1.npz --train-groups-file $G/fold1_train_groups.txt \
+    --out $G/fit_fold1.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --C $PROBE_C --save-layer 20 \
+    --save-gate $G/fold2.npz --train-groups-file $G/fold2_train_groups.txt \
+    --out $G/fit_fold2.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --C $PROBE_C --save-layer 20 \
+    --save-gate $G/fold3.npz --train-groups-file $G/fold3_train_groups.txt \
+    --out $G/fit_fold3.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --C $PROBE_C --save-layer 20 \
+    --save-gate $G/fold4.npz --train-groups-file $G/fold4_train_groups.txt \
+    --out $G/fit_fold4.json
+experiments/select_frames.py gate --capture $D/N8/capture --folds-dir $G --output $R/select/N8
+experiments/select_frames.py gate --capture $D/N16/capture --folds-dir $G --output $R/select/N16
+experiments/select_frames.py gate --capture $D/N32/capture --folds-dir $G --output $R/select/N32
+experiments/select_frames.py gate --capture $D/N64/capture --folds-dir $G --output $R/select/N64
+experiments/select_frames.py gate --capture $D/N128/capture --folds-dir $G --output $R/select/N128
+experiments/evaluate.py $HB --n-frames 8 --kept-from $R/select/N8/*/kept.csv --output $R/G/N8
+experiments/evaluate.py $HB --n-frames 16 --kept-from $R/select/N16/*/kept.csv --output $R/G/N16
+experiments/evaluate.py $HB --n-frames 32 --kept-from $R/select/N32/*/kept.csv --output $R/G/N32
+experiments/evaluate.py $HB --n-frames 64 --kept-from $R/select/N64/*/kept.csv --output $R/G/N64
+experiments/evaluate.py $HB --n-frames 128 --kept-from $R/select/N128/*/kept.csv --output $R/G/N128
