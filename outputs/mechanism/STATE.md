@@ -1572,3 +1572,23 @@ and report) or `inconclusive` (with the reason).
   queues, the first to start wins (Tal's rule of 10:40 for these analysis jobs): **354720** `d1_data_limit` on a GPU
   node with `--qos=2h_2g --time=01:30:00` -> `probe_diag/data_limit1`; **354721** `d1_data_limit_cpu` on cpu-amd
   (4h_0g, 2 h) -> `probe_diag/data_limit1_cpu`. Part B (where the false frames are) is already in STATE.
+
+## 2026-12-13 17:23 — Tal questions the gate's design ("so basic and arbitrary ... shouldn't we rethink the gating?")
+
+- **Tal 2026-12-13:** the gate should ideally look at each frame, at the question and at the other frames before
+  deciding; "i just feel like we are missing something". No decision yet; options put to Tal, nothing started.
+- **Fact added for that discussion (stored D1 scores, C = 1, N = 128; read on the login node from `scores.npz`):**
+  how many top-scoring frames hold every evidence frame of a question. `TSO`: top-4 0.01 of questions, top-8
+  0.25, top-16 0.44, top-32 0.65, top-64 0.89; the lowest-ranked evidence frame sits at rank 19 (median), 40
+  (75th percentile), 71 (90th). `FAM`: top-32 0.14, top-64 0.45; median rank of the lowest evidence frame 71 of
+  128. `AC`: top-32 0.57. Some evidence frames are not near the cut at all: seen alone, they do not look relevant
+  to the probe.
+- **What the record says about a gate that sees other frames:** (a) a head over the isolated frame states plus the
+  question's mean state adds nothing (probe_diag run1); (b) a probe on an unfenced question-first scan (September,
+  planted N = 8 + 16, L20, 5 folds by video): FAM 0.89 / FOM 0.91 / ASII 0.92 against 0.71 / 0.70 / 0.73 fenced,
+  but a position-only probe already gives 0.82 / 0.84 / 0.87 there, and it is worse on TSO (0.80 against 0.91) and
+  AC (0.65 against 0.70); (c) October: a set gate and rank-and-extend gave nothing on VNBench, where the pointwise
+  probe is already at 0.999.
+- **Designs named to Tal:** sub-query gate (one scan per listed item, best frame per item); grouped gate (frames
+  judged in small groups where they see each other); shortlist then joint re-rank; model-as-judge on small groups.
+  Each touches the method and `core/`: a mini-plan and Tal's OK come first.
