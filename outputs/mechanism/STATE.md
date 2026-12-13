@@ -1509,3 +1509,41 @@ and report) or `inconclusive` (with the reason).
   `d1_herbench/gates/all_C0.0003/seed0`, `d1_herbench/regularised/C0.0003/{select,G}/N<N>`.
 - Risk noted before the result: a strongly regularised logistic is less confident, so at the unchanged cut
   (probability 0.5) it may keep fewer frames; the selection reports are read first.
+
+## 2026-12-13 13:03 — D1 regularised gates landed (354164): better kept sets, the same accuracy; TSO needs the exact set. B1: two trainers ended, evaluations submitted
+
+- **Job 354164** `d1_regularised` COMPLETED, 0:20 h on n321, chain 16/16, parse failures 0. `verify_submit.sh`
+  printed MISSING for `--C 0.0003` because it reads the chain's first command (`gate_folds.py`); the log holds
+  the flag on all five `gate_fit.py` lines (checked by hand), no DRY_RUN line. Saved gates: |w| 0.51 against 27.2
+  at C = 1. Table `outputs/mechanism/d1_herbench/regularised/REGULARISED.md` (script
+  `gate_rules/regularised_tables.py`).
+- **Kept sets at the method's cut (score > 0), TSO, per question, N = 8 / 16 / 32 / 64 / 128:** C = 1: false 0.4 /
+  1.0 / 3.1 / 7.0 / 14.3, missed 0.7 at every N; C = 0.0003: false 0.2 / 0.6 / 1.8 / 4.1 / 8.6, missed 0.6. Fewer
+  false frames and no more misses. On `AC` the less confident probe keeps nothing on 108 / 105 / 99 / 81 / 65
+  questions (C = 1: 51 / 33 / 20 / 8 / 5); on `FAM` 23 / 20 / 11 / 9 / 4.
+- **Accuracy:** `TSO` 0.539 / 0.546 / 0.526 / 0.520 / 0.526 (C = 1: 0.559 / 0.572 / 0.586 / 0.507 / 0.487; O 0.69-0.70;
+  P 0.559 -> 0.309); against the C = 1 gate -0.020, -0.026, -0.059, +0.013, +0.039, every interval holding 0.
+  Against plain at N = 64 / 128: +0.224 [+0.132, +0.316] / +0.217 [+0.132, +0.303] = 0.56 / 0.57 of the oracle
+  gain: above the one-half line of the pass rule, as the third gate variant tried and not distinguishable from
+  the first. `FAM` 0.58-0.61 (no change). `AC` 0.164 / 0.184 / 0.201 / 0.264 / 0.243 (empty kept sets = question-only
+  reads; the count caveat of 10:25 applies anyway). Pooled 0.445-0.465, below the C = 1 gate by 0.06-0.11.
+- **Why the better probe does not read better: `TSO` wants the exact set.** Every stored reading of `TSO` on one
+  list (REGULARISED.md, part 2): exact set (oracle) 0.69-0.70; 0.2-1.0 false frames with 0.6-0.7 of the four
+  evidence frames missed 0.54-0.59; 4 false, none missed (the plain read at N = 8) 0.56; 4-9 false 0.52-0.55; 12
+  false, none missed (plain N = 16) 0.44; 14 false 0.49; 28 / 60 / 124 false (plain) 0.34 / 0.30 / 0.31. One
+  missed frame or four extra frames each cost about 0.14, and from there the curve is shallow: every gate variant
+  lands at 0.49-0.59. Reaching the oracle needs the exact four frames on most questions; at N = 128 that is a
+  per-frame error near 0.3 %, which the VNBench probe has and no probe fitted on these states has here (the
+  exact-set rate of the regularised gate is 1.8 % at N = 128).
+- **Reading for the paper:** the plain reads and the gated reads of `TSO` lie on one curve of accuracy against the
+  number of non-evidence frames read. That is the mechanism seen from the gate's side: false positives dilute
+  like fillers do.
+- **B1.** Trainers 350146 (seed 0) and 350147 (seed 1) COMPLETED 12:09 / 12:38 (2-21:00 and 2-21:28 h). Validation
+  accuracy by epoch (600 rows): seed 0: 0.700 / 0.750 / 0.750 / 0.762 / 0.752 / 0.772 / 0.778 / 0.742, best epoch 7
+  of 8; seed 1: 0.613 / 0.717 / 0.723 / 0.677 / 0.735 / 0.778 / 0.748 / 0.770, best epoch 6 of 8. On both the best
+  epoch is not the last: the rule of 2026-12-10 11:30 calls them not undertrained. Seed 2 (349460) has one epoch
+  left (0.698 / 0.698 / 0.732 / 0.732 / 0.792 / 0.733 / 0.762 so far). Evaluations of the saved (best-epoch)
+  adapters on the full test splits, `sbatch/mechanism/b1_eval.sbatch` (dry-run read), a100-public / l40s-public,
+  12 h wall: **354175** `b1_ev8_s0` (N = 8..64, 24h_4g), **354176** `b1_ev8_s0_N128` (24h_1g), **354177**
+  `b1_ev8_s1`, **354178** `b1_ev8_s1_N128` -> `outputs/mechanism/b1_lora/eval_ep8/seed<s>/`; logs
+  `logs/<name>-<job>.out`. Seed 2 follows when its trainer ends.
