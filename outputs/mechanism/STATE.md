@@ -1745,5 +1745,5 @@ and report) or `inconclusive` (with the reason).
 - Reading so far (two seeds, no verdict): five more epochs lift the level by +0.08 at N = 8 and +0.03 to +0.07
   at N >= 32; the fall from N = 8 to N = 128 is 0.39 (3 epochs: 0.37). The level moves, the fall does not shrink.
 - Seed 2 evaluations 354938 / 354939 pending on Priority; every public GPU is in use and the scheduler's estimate
-  is 2026-12-18 (such estimates have been far too late before: 354720 started after 4 h against an estimate of
-  days). Left as submitted; checked again at the next wake-up of the waiter.
+  is 2026-12-18 (an upper bound that moves as running jobs end early; the four evaluations above started within
+  30 minutes on a full cluster). Left as submitted; a waiter reports when they end.
