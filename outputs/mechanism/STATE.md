@@ -1564,3 +1564,11 @@ and report) or `inconclusive` (with the reason).
   C = 1, where over-fitting hides the effect of data): C = 0.0003 and 0.003, 1/8 .. all of each fold's training
   videos, held-out AUC at N = 128. **Job 354628** `d1_data_limit` (same wrapper on a GPU node, 3 h wall, expected
   about 20 min) -> `probe_diag/data_limit1/DATA_LIMIT.md`.
+
+## 2026-12-13 17:17 — learning-curve job requeued on faster queues
+
+- 354628 (12h_4g) had not started after four hours and the scheduler's estimate had moved to 2026-12-16 (five of
+  our jobs are running: the B1 evaluations and the last trainer). Cancelled. The same script, part A only, on two
+  queues, the first to start wins (Tal's rule of 10:40 for these analysis jobs): **354720** `d1_data_limit` on a GPU
+  node with `--qos=2h_2g --time=01:30:00` -> `probe_diag/data_limit1`; **354721** `d1_data_limit_cpu` on cpu-amd
+  (4h_0g, 2 h) -> `probe_diag/data_limit1_cpu`. Part B (where the false frames are) is already in STATE.
