@@ -1592,3 +1592,28 @@ and report) or `inconclusive` (with the reason).
 - **Designs named to Tal:** sub-query gate (one scan per listed item, best frame per item); grouped gate (frames
   judged in small groups where they see each other); shortlist then joint re-rank; model-as-judge on small groups.
   Each touches the method and `core/`: a mini-plan and Tal's OK come first.
+
+## 2026-12-13 17:55 — literature check returned: no published selector reaches the oracle on natural video (0-40 % of the gain)
+
+- **Tal 2026-12-13 (two messages):** can the simple gate give real results on more datasets; how will professors
+  react to a simple gate that works on some tasks only; "isnt this claim trivial tho?" (the one-sentence mechanism
+  claim). Answered: the sentence is near-trivial as worded, the content is the measured law, the exclusions and the
+  exponent it predicts; told Tal that whether that is enough for ICML is a judgement I cannot make for him.
+- Two web-research subagents (cut off once by a usage limit, resumed): frame selectors against oracles (returned),
+  Visual Haystacks details (running).
+- **Report:** `outputs/mechanism/dataset_screen/SEARCH_frame_selectors_vs_oracle_2026-12-13.md` (numbers read
+  through a page reader; some derived by the subagent; none cited before a check against the PDFs). Its content:
+  - where a paper reports uniform, selector and evidence-frame oracle on natural video, selectors recover about
+    0-40 % of the oracle gain: the HERBench paper itself about 0 % (BLIP top-k, BOLT, AKS at or below uniform on
+    three backbones; on TSO 17 % at best, oracle gain there +12 points); KFS-Bench on Qwen2.5-VL-7B at 64 frames
+    6-21 % (Video-MME) and 16-20 % (LongVideoBench, oracle 81.6 against 60.0 uniform); ReKV 11-26 % on a 7B;
+  - high recoveries only on synthetic haystacks (BOLT's concatenated videos 62 %) and tiny models;
+  - typical gains over uniform +1 to +5 points; independent re-runs put several selectors at or below uniform;
+  - nearly all selectors score frames one at a time; joint (diversity) selection adds 2-5 points at 8 frames; no
+    selector found that reasons over relations between evidence frames and closes an oracle gap;
+  - closest to our gate: ReKV (own attention keys), FlexSelect (attention at layer 20 of Qwen2.5-VL-7B), VideoITG
+    variant C and the M-LLM selector (trained heads on fine-tuned models). No linear probe on the frozen answering
+    model's states with evidence labels + re-read was found.
+- **Reading:** the D1 gate's 47-57 % of the oracle gain on HERBench TSO is above what is published for natural
+  video, with the caveats that it uses frame-level labels from the same benchmark and is one task. "Does not reach
+  the oracle on natural video" is the state of the field, not a defect peculiar to this gate.
