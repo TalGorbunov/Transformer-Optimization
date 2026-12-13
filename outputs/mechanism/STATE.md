@@ -1466,3 +1466,26 @@ and report) or `inconclusive` (with the reason).
 - **Job 354107** `d1_probe_diag_cpu` (cpu-amd, 4h_0g, 8 cores, 4 h) -> `probe_diag/run1_cpu`, beside 354105 (GPU node)
   -> `probe_diag/run1`. Separate output folders so that a simultaneous start cannot collide. A watcher cancels
   the other job as soon as one of them is RUNNING; if the running one fails, the diagnostics are resubmitted.
+
+## 2026-12-13 11:51 — probe diagnostics landed (354105): the D1 probe is under-regularised; a second head adds nothing
+
+- **Race:** 354105 (GPU node, n308) started 11:16 and finished in 0:32 h; 354107 (cpu-amd) was cancelled by the
+  watcher at that start. Table `outputs/mechanism/d1_herbench/probe_diag/run1/PROBE_DIAG.md`.
+- **Held-out ranking AUC at N = 128, TSO / FAM / AC** (pooled; the within-question AUC moves the same way):
+  - the D1 fit (z-score, logistic, C = 1): 0.917 / 0.717 / 0.756; **on its own training videos (N = 16): 0.999 /
+    0.986 / 0.970**. The probe separates its training videos almost perfectly and loses 0.08-0.27 on new ones.
+  - stronger regularisation: C = 0.1: 0.930 / 0.743 / 0.797; C = 0.01: 0.947 / 0.776 / 0.841.
+  - 256 principal components, then the same logistic: 0.951 / 0.790 / 0.855.
+  - MLP head on those components: 0.947 / 0.796 / 0.856; MLP that also sees the question's mean state: 0.952 /
+    0.802 / 0.859. Neither is above the linear fit on the same components.
+  - states centred on the question's mean: 0.910 / 0.713 / 0.724 (worse).
+  - fitted on a quarter / half of the training videos: 0.918 / 0.683 / 0.739 and 0.914 / 0.704 / 0.709: no steep
+    learning curve at C = 1.
+  - fitted on the scored task only: 0.945 / 0.724 / 0.816.
+- **Reading.** The weak probe of D1 is first of all an over-fitted one: 3,584 features, about 23,000 training
+  frames from 54 videos, C = 1. The same linear probe with more regularisation gains +0.03 (TSO), +0.06-0.07 (FAM),
+  +0.09-0.10 (AC) held-out AUC. A non-linear or a relational head adds nothing beyond that on these states.
+- **Caution:** C = 0.01 and 256 components were read off the held-out videos. **Job 354124** `d1_probe_sweep`
+  (`probe_diag/probe_sweep.py`, same wrapper on a GPU node, 4 h wall, expected under 1 h): the C grid 1 .. 1e-4, 32 ..
+  512 components, a task-specific fit at C = 0.01, and a **nested** row where C is chosen per fold on a fifth of
+  its training videos only. Output `probe_diag/sweep1/PROBE_SWEEP.md`.
