@@ -1453,3 +1453,10 @@ and report) or `inconclusive` (with the reason).
   task-specific fit; states centred on the question's mean state (a relational feature); PCA-256; an MLP head; an
   MLP on [frame, question mean, difference]. **Job 354100** `d1_probe_diag`, cpu-amd, 4h_0g, 8 cores, 4 h; pending
   on `QOSGrpCpuLimit` at submission. Output `probe_diag/run1/PROBE_DIAG.md`.
+
+## 2026-12-13 10:31 — probe diagnostics moved to a GPU node (Tal: "yeah do that")
+
+- 354100 (cpu-amd, never started: `QOSGrpCpuLimit`) cancelled. **Job 354105** `d1_probe_diag`: the same script and
+  output (`probe_diag/run1`) through `sbatch/mechanism/cpu_script.sbatch` with `--gres=gpu:1 --qos=12h_4g
+  --time=04:00:00 --cpus-per-task=8 --mem=32G` on a100-public / l40s-public / l40s-shared. The GPU is held for the
+  node's CPUs only (expected 1-2 h); log `logs/d1_probe_diag-354105.out`.
