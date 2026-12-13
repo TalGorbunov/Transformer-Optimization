@@ -1460,3 +1460,9 @@ and report) or `inconclusive` (with the reason).
   output (`probe_diag/run1`) through `sbatch/mechanism/cpu_script.sbatch` with `--gres=gpu:1 --qos=12h_4g
   --time=04:00:00 --cpus-per-task=8 --mem=32G` on a100-public / l40s-public / l40s-shared. The GPU is held for the
   node's CPUs only (expected 1-2 h); log `logs/d1_probe_diag-354105.out`.
+
+## 2026-12-13 10:45 — probe diagnostics queued on both queues (Tal: the first one wins, cancel the other)
+
+- **Job 354107** `d1_probe_diag_cpu` (cpu-amd, 4h_0g, 8 cores, 4 h) -> `probe_diag/run1_cpu`, beside 354105 (GPU node)
+  -> `probe_diag/run1`. Separate output folders so that a simultaneous start cannot collide. A watcher cancels
+  the other job as soon as one of them is RUNNING; if the running one fails, the diagnostics are resubmitted.
