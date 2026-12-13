@@ -1389,7 +1389,7 @@ and report) or `inconclusive` (with the reason).
   `outputs/mechanism/d1_herbench/rules/<rule>/N<N>/`. No separate smoke: the same command as the G reads of D1
   with another kept file; the first read's report is checked when it lands.
 
-## 2026-12-13 04:40 — D1 stage B landed (353918): "never empty" is the one rule that matters; the threshold shift and top-8 change nothing measurable
+## 2026-12-13 04:30 — D1 stage B landed (353918): "never empty" is the one rule that matters; the threshold shift and top-8 change nothing measurable
 
 - **Job 353918** `d1_rules_read` COMPLETED, 1:46 h on n309, chain 15/15, `verify_submit.sh` PASS, parse failures 0
   and no row too long in all 15 reads. Table: `outputs/mechanism/d1_herbench/rules/RULES_READ.md` (script
