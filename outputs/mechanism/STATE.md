@@ -1419,3 +1419,37 @@ and report) or `inconclusive` (with the reason).
   ranking of natural evidence: `AC` 0.75, `FAM` 0.72, `TSO` 0.92.
 - **Open for Tal:** whether "never empty" enters the method's keep rule (it would need its effect checked on VNBench
   and MMReD first: an analysis of stored captures plus short reads); whether the clip-unit probe is worth two days.
+
+## 2026-12-13 10:25 — Tal: "never empty" does NOT enter the method; why is the probe weak? AC caveat found; probe diagnostics queued
+
+- **Tal 2026-12-13:** "no i dont want to enter never empty, i want to understand why the probe acc on the tasks is
+  not good in the first place? how can we improve it? you sure it wont help to change the architecture of the
+  gating?" The rule stays an analysis row. The clip-unit plan is still on hold.
+- **Correction of two things told to Tal.** (1) "October showed an MLP head adds almost nothing on HERBench": the
+  MLP test (D2 / F12) was on VNBench and on the 3B's MMReD capture, not on HERBench; on HERBench only the layer
+  sweep and the pooled-token readout were tested. (2) The `AC` oracle and "never empty" numbers are not what they
+  looked like, see next item.
+- **`AC` is answered by counting the frames shown.** From the stored reads: the oracle's answer equals the number
+  of frames it reads on 116 of 128 rows (N = 8) and 118 of 144 (N = 128); with gold count 1 and one frame kept,
+  the fitted-threshold-never-empty read is right on 0.97 of rows when the frame is the evidence (32 rows) and on
+  0.93 when it is another frame (54 rows). 115 of 144 `AC` rows have count 1, so "keep one frame" gives the
+  majority answer: the never-empty gain on `AC` (0.45 -> 0.81 at N = 8) is that, not detection. The oracle's
+  +0.53 on `AC` therefore says little about the mechanism (the kept-set size carries the answer). HERBench's
+  oracle evidence rests on `TSO` (+0.38) and `FAM` (+0.12). The RESULTS draft now says so; the same caveat applies
+  to every counting task read behind an oracle (VNBench `cnt_*`, MMReD counts) and is added there.
+- **What each task asks of a single frame** (`data/herbench_v2/json/test.json`): `TSO` lists four scene
+  descriptions of a trailer and asks for their order: a frame is evidence when it matches any of the four.
+  `AC`: "How many times does the action-object pair 'close empty bag' occur": evidence = one still 0.3 s after
+  each occurrence, in a 3-35 minute egocentric kitchen video. `FAM`: "Which of the following actions did NOT
+  occur", five actions listed: evidence = one still per true action. Stored fits (September / October, 5 folds by
+  video): the model's own yes / no per frame is no better than the probe on `TSO` / `FAM` (0.70 / 0.75) and a
+  little better on `AC` (0.79-0.84 against 0.77-0.78); pooled image tokens add nothing; an unfenced
+  question-first scan gives FAM 0.89 / FOM 0.91 / ASII 0.92 at L20 but a position-only probe already gives
+  0.82 / 0.84 / 0.87 there (the evidence sits at predictable positions), and it is worse on TSO (0.80) and AC (0.65).
+- **Probe diagnostics (CPU, stored captures, no method change):**
+  `outputs/mechanism/d1_herbench/probe_diag/probe_diag.py` (logic-tested on synthetic arrays), same folds, scored on
+  held-out videos at N = 16 and 128, per task, pooled and within-question ranking AUC: the D1 fit; its in-sample
+  AUC (generalisation gap); C = 0.01 / 0.1; a quarter / half of the training videos (learning curve); a
+  task-specific fit; states centred on the question's mean state (a relational feature); PCA-256; an MLP head; an
+  MLP on [frame, question mean, difference]. **Job 354100** `d1_probe_diag`, cpu-amd, 4h_0g, 8 cores, 4 h; pending
+  on `QOSGrpCpuLimit` at submission. Output `probe_diag/run1/PROBE_DIAG.md`.
