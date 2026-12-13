@@ -1686,3 +1686,19 @@ and report) or `inconclusive` (with the reason).
 - **Bottom line told to Tal:** not invalidated; the claim is "we measure the standard dilution picture inside the
   model, tie it to a causal exponent, and show what changes the slope", not "a dilution law" or "a gate".
 - Offered next: a half-page redrawn contribution list for Tal's professors. Nothing else started.
+
+## 2026-12-13 19:45 — B1: third 8-epoch trainer ended, passes the rule; its two evaluations submitted (354938, 354939)
+
+- Trainer 349460 (seed 2) COMPLETED after 3-07:36 h on n322, Restarts = 0. Validation accuracy per epoch (600 rows):
+  0.698 / 0.698 / 0.732 / 0.732 / 0.792 / 0.733 / 0.762 / 0.768; best epoch 4 of 0..7 (0.792), train loss still
+  falling (0.091 -> 0.034). The best epoch is not the last, on all three seeds (6, 5, 4): by the rule of
+  2026-12-10 11:30 the 8-epoch adapters are not undertrained.
+- Submitted (dry-runs read; same wrapper and flags as 354175-78): `sbatch/mechanism/b1_eval.sbatch`,
+  `ADAPTER=outputs/mechanism/b1_lora/train_ep8/seed2/20261210_112709_paper_nofence_none/adapter`, a100-public /
+  l40s-public, 12 h wall. **354938** `b1_ev8_s2` (NLIST = 8 16 32 64, 24h_4g) and **354939** `b1_ev8_s2_N128`
+  (24h_1g) -> `outputs/mechanism/b1_lora/eval_ep8/seed2/seq_len_<N>_test/`. Both pending on Priority.
+- Seeds 0 and 1 so far (1,200 rows per split; 354175 and 354178 COMPLETED, 354176 and 354177 running):
+  seed 0 N = 8 / 16 / 32 / 64: 0.899 / 0.797 / 0.623 / 0.528; seed 1 N = 8 / 16 / 32 / 128: 0.858 / 0.796 / 0.673 /
+  0.497. For scale, the 3-epoch mean of three seeds was 0.798 / 0.725 / 0.606 / 0.518 / 0.426. No verdict before
+  all three seeds are in.
+- Learning-curve jobs 354720 (GPU node, 2h_2g) and 354721 (cpu-amd) still pending (Priority / QOSGrpCpuLimit).
