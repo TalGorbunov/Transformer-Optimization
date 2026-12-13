@@ -1,0 +1,43 @@
+# MECHANISM D1, stage B (2026-12-13; Tal: run the re-reads after the rule comparison): the two-pass read of the kept
+# sets three keep rules give on the same probe scores (the all-task HERBench gates, held out by video), every
+# TSO / AC / FAM row, N = 8..128. Kept files: outputs/mechanism/d1_herbench/gate_rules/all_seed0/kept/<rule>/
+# (rule_frontier.py, job 353183; the rule `fixed` there equals the G_all runs of cells/d1_herbench.txt).
+#   shift_min1   threshold ln(N / 16) on the gate's score, and the best frame when nothing passes
+#   fixed_min1   the fitted threshold, and the best frame when nothing passes (what "never empty" alone is worth)
+#   top8         the 8 best-scoring frames (at N = 8: every frame)
+# Submit: sbatch/mechanism/chain.sbatch.
+D=$OUT_BASE/d1_herbench
+K=$D/gate_rules/all_seed0/kept
+HB=--dataset herbench --backbone qwen2.5-vl-7b --data-root data/herbench_v2 --split test --frame-set 512 \
+   --protocol planted --max-seq-tokens 60000 --qtypes TSO AC FAM --max-new-tokens 8 --arm plain --two-pass
+
+experiments/evaluate.py $HB --n-frames 8 --kept-from $K/shift_min1/N8.csv \
+    --output $D/rules/shift_min1/N8
+experiments/evaluate.py $HB --n-frames 8 --kept-from $K/fixed_min1/N8.csv \
+    --output $D/rules/fixed_min1/N8
+experiments/evaluate.py $HB --n-frames 8 --kept-from $K/top8/N8.csv \
+    --output $D/rules/top8/N8
+experiments/evaluate.py $HB --n-frames 16 --kept-from $K/shift_min1/N16.csv \
+    --output $D/rules/shift_min1/N16
+experiments/evaluate.py $HB --n-frames 16 --kept-from $K/fixed_min1/N16.csv \
+    --output $D/rules/fixed_min1/N16
+experiments/evaluate.py $HB --n-frames 16 --kept-from $K/top8/N16.csv \
+    --output $D/rules/top8/N16
+experiments/evaluate.py $HB --n-frames 32 --kept-from $K/shift_min1/N32.csv \
+    --output $D/rules/shift_min1/N32
+experiments/evaluate.py $HB --n-frames 32 --kept-from $K/fixed_min1/N32.csv \
+    --output $D/rules/fixed_min1/N32
+experiments/evaluate.py $HB --n-frames 32 --kept-from $K/top8/N32.csv \
+    --output $D/rules/top8/N32
+experiments/evaluate.py $HB --n-frames 64 --kept-from $K/shift_min1/N64.csv \
+    --output $D/rules/shift_min1/N64
+experiments/evaluate.py $HB --n-frames 64 --kept-from $K/fixed_min1/N64.csv \
+    --output $D/rules/fixed_min1/N64
+experiments/evaluate.py $HB --n-frames 64 --kept-from $K/top8/N64.csv \
+    --output $D/rules/top8/N64
+experiments/evaluate.py $HB --n-frames 128 --kept-from $K/shift_min1/N128.csv \
+    --output $D/rules/shift_min1/N128
+experiments/evaluate.py $HB --n-frames 128 --kept-from $K/fixed_min1/N128.csv \
+    --output $D/rules/fixed_min1/N128
+experiments/evaluate.py $HB --n-frames 128 --kept-from $K/top8/N128.csv \
+    --output $D/rules/top8/N128

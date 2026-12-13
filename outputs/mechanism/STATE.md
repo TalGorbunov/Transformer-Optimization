@@ -1369,3 +1369,22 @@ and report) or `inconclusive` (with the reason).
   - Decision rule: held-out probe AUC on `AC` and `FAM` up by at least 0.05 against the single-frame probe on the
     same folds, and the gated read on `AC` no longer below plain at N <= 32; otherwise the option is closed.
   - Prior: a modest gain on the action tasks, none expected on `TSO` (shots, not actions).
+
+## 2026-12-13 02:45 — D1 stage A landed (353183); stage B submitted (353918)
+
+- **Tal 2026-12-12 evening:** the clip-unit plan waits for the results of the keep rules and their re-reads.
+- **Stage A** (job 353183 ran 02:35 after nine hours behind `QOSGrpCpuLimit`; 8 s on n322):
+  `outputs/mechanism/d1_herbench/gate_rules/all_seed0/RULES.md`. Anchor: the rule `fixed` equals the stored
+  `select_frames` kept sets on every row at every N (438 / 451 / 454 / 454 / 454).
+  - Ranking AUC of the held-out scores, flat in N: `TSO` 0.92-0.93, `AC` 0.75-0.76, `FAM` 0.72-0.73.
+  - No rule dominates: each trades false frames for missed ones along one frontier. `TSO` at N = 128, frames
+    kept / false / missed per question: fitted threshold 17.5 / 14.3 / 0.7; ln(N / 16) shift 13.4 / 10.4 / 1.0;
+    threshold 3: 11.7 / 8.8 / 1.1; top-8: 8.0 / 5.3 / 1.3; top-4: 4.0 / 2.0 / 2.0. Covering all four evidence
+    frames in more than half of the questions costs at least 14 false frames at N = 128.
+  - "Keep at least the best frame" removes the empty kept sets (`AC`: 40 % of questions at N = 8, 23 % at 16).
+- **Stage B** (authorised): the two-pass read of three rules' kept sets, 454 rows, N = 8..128, 15 short reads in
+  one chain: `shift_min1`, `fixed_min1` (what "never empty" alone is worth), `top8` (a fixed budget; at N = 8
+  it is every frame). Cell `sbatch/mechanism/cells/d1_rules.txt` (dry-run read), **job 353918** `d1_rules_read`,
+  12h_4g, 3 h, a100-public / l40s-public / l40s-shared, log `logs/d1_rules_read-353918.out`, run dirs
+  `outputs/mechanism/d1_herbench/rules/<rule>/N<N>/`. No separate smoke: the same command as the G reads of D1
+  with another kept file; the first read's report is checked when it lands.
