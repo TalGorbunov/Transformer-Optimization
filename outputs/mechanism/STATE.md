@@ -1865,3 +1865,16 @@ instrument; what does not fix it and what remains).
   Visual Haystacks and LongVideoBench (space on `/rg`); two more fold seeds for the HERBench gate rows; the two
   rival accounts raised by the prior art (maximum distractor; encode side against read side); R15 review.
 - **Nothing is queued or running.** Number freeze about 2027-01-03.
+
+## 2026-12-14 12:10 — meeting preparation opened (Tal: professors' meeting on 2026-12-16 to decide the paper's direction)
+
+- Tal's request: a sweep of the results that matter, candidate contributions checked against the literature, the open
+  dilemmas (mechanism paper with the simple gate, or a stronger gate as the method; what to say about prior work;
+  whether aggregation stays the focus; which datasets), simple figures, and later an artifact for his peers.
+- First draft of five figures from stored tables (no job): `outputs/mechanism/meeting_2026-12-16/meeting_figs.py`
+  -> `outputs/mechanism/meeting_2026-12-16/figs/fig1_fall_and_selection.png` (plain / gate / oracle on VNBench,
+  MMReD one-evidence types, HERBench TSO), `fig2_share_law.png`, `fig3_influence.png`, `fig4_level_and_slope.png`
+  (32B; LoRA), `fig5_count.png`. Sources are named beside each block of numbers in the script.
+- Positions put to Tal in chat (his to accept or change): mechanism paper with the gate as the instrument; the
+  focus is dilution of evidence with length, with aggregation as the k axis and the residual count limit.
+  Nothing else started; no job queued.
