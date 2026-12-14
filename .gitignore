@@ -54,3 +54,5 @@ sbatch/migrate/*.submitted
 # ---- generated exports (source of truth is the .md)
 *.docx
 .claude/skills/*-workspace/
+
+sandbox/
