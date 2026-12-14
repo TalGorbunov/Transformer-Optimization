@@ -1980,3 +1980,23 @@ instrument; what does not fix it and what remains).
 
   All three PENDING (Priority) at 18:32. Not yet verified: the executed command line is checked when the first log
   appears. Verdict: pending.
+
+## 2026-12-14 19:20 — E3 (a LoRA reader trained on evidence-only inputs): mini-plan proposed, NOTHING written or run
+
+- **Tal (19:05):** "write the mini plan for the packed trainer, lets do 4 epochs one seed for now." Earlier the same
+  evening: "dont start yet".
+- **Read for the plan (no file changed):** `legacy/v2/experiments/train.py` (267 lines; `--gate oracle` is the
+  fenced one-forward read with every frame in the sequence, so it saves no time; the plain path is the one B1 ran),
+  `legacy/v2/experiments/evaluate.py` (`kept_sample`, `encode_read`, `two_pass_read`: the packed read is the official
+  prompt built from the kept frames only, layout `paper`, `model.generate`), `legacy/v2/core/mmred.py::evidence_frames`
+  (whole-video types return every frame; an empty set is a valid label), `sbatch/mechanism/b1_train.sbatch`.
+- **Frame counts** (stored oracle sets, test rows, `e2_rules/kept/O19`): mean kept frames 2.54 of 8 and 4.03 of 16
+  over the 19 gateable types; with the five whole-video types 3.67 and 6.52, so 5.1 frames per training row against
+  12 for the every-frame trainer.
+- **Proposed (waiting for Tal's OK):** cell `e3_packed_lora`. A prototype script under `outputs/mechanism/
+  e3_packed_lora/` runs the unchanged legacy trainer (plain path, B1 recipe, seed 0, the same 4,800 train rows,
+  4 epochs) with one replacement: a row's frames are its evidence frames only. CPU checks first (prompt token ids
+  equal the evaluator's packed read; `evidence_frames` equals the stored oracle sets), then a GPU smoke, then the
+  run, then the read behind oracle and gate sets with `e1_lora_reread.sbatch`. Estimated 25 GPU-h in all (estimate
+  from frame counts; the smoke gives the measured time per row). Nothing in `core/`, `experiments/` or `legacy/`.
+- Queue: 357953-55 (E1 with the 8-epoch adapters) still pending at 19:15.
