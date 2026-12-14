@@ -1953,3 +1953,30 @@ instrument; what does not fix it and what remains).
   (`D1_TABLES.md`), decomposition and positions at N = 64 (`c1/DECOMPOSITION.md`, `c2/POSITIONS_vnbench_N64.md`),
   uniform sampling (`TWOPASS_UNIFORM.md`, from the 13:00 entry), temperature (DIAG D3).
 - Per the standing rule, no further edit or republish of the artifact without Tal's word.
+
+## 2026-12-14 18:30 — E1 repeated with the 8-epoch adapters (Tal: "i wnat to run the 8 epcoh adapters on the gated version") — before
+
+- **What:** the three 8-epoch plain-LoRA adapters of B1 (best validation epoch, `b1_lora/train_ep8/seed{0,1,2}/
+  <stamp>_paper_nofence_none/adapter`) re-read the stored kept sets of E1 / E2 (`e2_rules/kept/{Or,Gr,O19,G19}/
+  seq_len_<N>.csv`, N = 8..128, 19 gateable types): the same wrapper, flags and families as jobs 351701-03, only the
+  adapter and the output root change. No training, no new code. Output root `outputs/mechanism/e1_readers/lora_8ep/
+  seed<s>/<family>/seq_len_<N>_test/` (new folder beside `lora_3ep`; no stored run dir is touched).
+- **Question:** does selection remove the fall with N for the fully trained reader too (3-epoch adapters, positional
+  types: every frame 0.873 -> 0.569, oracle sets 0.924 -> 0.933)? Extension cell, no band.
+- **Cost:** 351701-03 took 7:45-8:30 h each on an A100 for the same 20 cells, so about 25 GPU-h in all.
+- **Preflight 18:21:** every GPU on every partition in use (jobs will pend); 24h_1g 4 free slots, 3 used here.
+- **Dry-run read (seed 0, STAGE=0):** `python -u legacy/v2/experiments/evaluate.py --dataset mmred --data-root
+  data/mmred_hf --config seq_len_<N> --split test --adapter <8-epoch adapter> --arm plain --two-pass --kept-from
+  outputs/mechanism/e2_rules/kept/<family>/seq_len_<N>.csv --output outputs/mechanism/e1_readers/lora_8ep/seed0/
+  <family>/seq_len_<N>_test`; DRY_RUN not set in the shell.
+- **Submitted 18:32:** `sbatch -p l40s-public,a100-public --qos=24h_1g --time=12:00:00 --export=ALL,SEED=<s>,
+  ADAPTER=<adapter>,OUTPUT_ROOT=outputs/mechanism/e1_readers/lora_8ep/seed<s> sbatch/mechanism/e1_lora_reread.sbatch`
+
+  | job | seed | adapter run dir | output root | log |
+  |---|---|---|---|---|
+  | 357953 `e1_lora8_s0` | 0 | `b1_lora/train_ep8/seed0/20261210_150955_paper_nofence_none` | `e1_readers/lora_8ep/seed0/` | `logs/e1_lora8_s0-357953.out` |
+  | 357954 `e1_lora8_s1` | 1 | `b1_lora/train_ep8/seed1/20261210_151152_paper_nofence_none` | `e1_readers/lora_8ep/seed1/` | `logs/e1_lora8_s1-357954.out` |
+  | 357955 `e1_lora8_s2` | 2 | `b1_lora/train_ep8/seed2/20261210_112709_paper_nofence_none` | `e1_readers/lora_8ep/seed2/` | `logs/e1_lora8_s2-357955.out` |
+
+  All three PENDING (Priority) at 18:32. Not yet verified: the executed command line is checked when the first log
+  appears. Verdict: pending.
