@@ -2054,3 +2054,14 @@ instrument; what does not fix it and what remains).
 - **Found, not used:** partition `debug` (n305, 8 A100, 7 free at 19:30; QOS `debug`: 1 GPU per job, 1 running job
   per user, 2 h; in our association's QOS list). Nothing from this repo has run there: asked Tal before using it for
   the smoke.
+
+## 2026-12-14 19:33 — E3 train smoke moved to the debug partition (Tal: "yes move the smoke to debug")
+
+- 357994 cancelled (never started). **Job 358024** `e3_train_smoke`: `sbatch -p debug --qos=debug --time=01:30:00
+  --export=ALL,LIMIT=40,EPOCHS=1,VAL_LIMIT=20,OUTPUT=outputs/_scratch/e3_train_smoke
+  sbatch/mechanism/e3_train_packed.sbatch` (same wrapper and export as 357994; node n305, A100). First job of this
+  repo on `debug`. Log `logs/e3_train_smoke-358024.out`. Verdict: pending.
+- 358024 started at once on n305; `verify_submit.sh` PASS (executed command: `python -u
+  outputs/mechanism/e3_packed_lora/train_packed.py --data-root <staged> --configs seq_len_8 seq_len_16 --no-fence
+  --layout paper --gate none --seed 0 --epochs 1 --limit 40 --val-limit 20 --output outputs/_scratch/e3_train_smoke`;
+  no DRY_RUN). Verdict: running.
