@@ -2088,3 +2088,10 @@ instrument; what does not fix it and what remains).
   <stamp>_paper_nofence_none`, log `logs/e3_train_s0-358042.out`. Submitted before the eval smoke lands so it ages
   in the queue; it is cancelled if the eval smoke fails. Verdict: pending.
 - E1 re-reads: 358021-23 on 12h_4g, two running and one pending at 19:47.
+
+## 2026-12-14 19:49 — started and verified: E1 re-reads 358021 / 358022 (n321), E3 eval smoke 358041 (n305)
+
+- `verify_submit.sh` PASS on 358021 (8-epoch adapter of seed 0, `--two-pass --kept-from e2_rules/kept/<family>`,
+  output root `e1_readers/lora_8ep/seed0/`) and on 358041 (smoke adapter, `O19/seq_len_8.csv`,
+  `outputs/_scratch/e3_eval_smoke`). 358021 / 358022 run on n321 (owner node: a preemption costs one cell, the
+  wrapper skips finished cells). 358023 and the trainer 358042 pending (Priority).
