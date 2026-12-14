@@ -2000,3 +2000,38 @@ instrument; what does not fix it and what remains).
   run, then the read behind oracle and gate sets with `e1_lora_reread.sbatch`. Estimated 25 GPU-h in all (estimate
   from frame counts; the smoke gives the measured time per row). Nothing in `core/`, `experiments/` or `legacy/`.
 - Queue: 357953-55 (E1 with the 8-epoch adapters) still pending at 19:15.
+
+## 2026-12-14 19:50 — E3: Tal's OK ("ok go aead write ecerything you need and launch the checks and the packed gate trainers") — before
+
+- **Scope OK'd:** the three files of the mini-plan, the CPU checks, the GPU smoke, then the run: ONE seed (0),
+  4 epochs (Tal 19:05). MMReD only (the one dataset with a train split; the trainer is MMReD-specific).
+- **To write:** `outputs/mechanism/e3_packed_lora/train_packed.py` and `check_packed.py` (prototypes, untracked),
+  `sbatch/mechanism/e3_train_packed.sbatch` (left uncommitted for Tal's diff review). Nothing in `core/`,
+  `experiments/`, `legacy/`.
+- **Order:** CPU checks (labels = stored oracle sets; trainer prompt = evaluator's packed read, token for token;
+  frames per train row) -> train smoke (`2h_2g`, 80 rows, 1 epoch) -> eval smoke (the smoke adapter through
+  `e1_lora_reread.sbatch`, `FAMILIES=O19 NLIST=8`, into `outputs/_scratch/`) -> the 4-epoch run (`4d_1g`,
+  `l40s-public,a100-public`, `--time=36:00:00`). Stop rule: a smoke that fails twice is reported, not retried.
+
+## 2026-12-14 20:15 — E3: files written, CPU checks GREEN, train smoke submitted
+
+- **Written:** `outputs/mechanism/e3_packed_lora/train_packed.py` (loads `legacy/v2/experiments/train.py` as a module,
+  replaces its `frames` with "evidence frames only", refuses any call off the plain path, writes `packed.json` in
+  the output root), `outputs/mechanism/e3_packed_lora/check_packed.py`, `sbatch/mechanism/e3_train_packed.sbatch`
+  (uncommitted, for Tal's review).
+- **CPU checks** (`python outputs/mechanism/e3_packed_lora/check_packed.py --limit 2400 --seed 0`, login node, the
+  processor only, about 2 minutes): **label mismatches 0, token failures 0.**
+  - labels: `evidence_frames` = the stored oracle sets on all 4,750 test rows the kept files name (950 per length,
+    N = 8..128); on the 1,250 rows of the five types the files do not name, the evidence is every frame.
+  - tokens: 52 test rows (one per type at seq 8 and 16, plus two text-only rows per length): the trainer's prompt has
+    the same token ids and pixel values as `evaluate.py::encode_read(kept_sample(...))`, and the prompt-with-answer
+    starts with the prompt.
+  - rows the run trains on (4,800, seed 0): 5.33 frames per row packed against 12.00 (ratio 0.44); 113 rows have no
+    evidence frame (text only: `steps_in_room` 78, `crowd_count` 20, `last_at_room` 9, `first_at_room` 6).
+- **Job 357994** `e3_train_smoke`: `sbatch -p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317
+  --qos=2h_2g --time=01:30:00 --export=ALL,LIMIT=40,EPOCHS=1,VAL_LIMIT=20,OUTPUT=outputs/_scratch/e3_train_smoke
+  sbatch/mechanism/e3_train_packed.sbatch`; dry-run read: `python -u outputs/mechanism/e3_packed_lora/train_packed.py
+  --data-root <staged> --configs seq_len_8 seq_len_16 --no-fence --layout paper --gate none --seed 0 --epochs 1
+  --limit 40 --val-limit 20 --output outputs/_scratch/e3_train_smoke`. Run dir `outputs/_scratch/e3_train_smoke/
+  <stamp>_paper_nofence_none`, log `logs/e3_train_smoke-357994.out`. Pass: skips 0, loss finite, val above the
+  majority answer or equal on 20 rows, adapter saved. Verdict: pending (every GPU busy at 20:10).
