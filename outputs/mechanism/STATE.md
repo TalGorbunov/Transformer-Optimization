@@ -2095,3 +2095,18 @@ instrument; what does not fix it and what remains).
   output root `e1_readers/lora_8ep/seed0/`) and on 358041 (smoke adapter, `O19/seq_len_8.csv`,
   `outputs/_scratch/e3_eval_smoke`). 358021 / 358022 run on n321 (owner node: a preemption costs one cell, the
   wrapper skips finished cells). 358023 and the trainer 358042 pending (Priority).
+
+## 2026-12-14 20:14 — E3 eval smoke GREEN (358041); a shortcut on the counting types, reported to Tal
+
+- **358041 `e3_eval_smoke`: COMPLETED, 00:23:21, n305, exit 0, cells failed 0.** Run dir
+  `outputs/_scratch/e3_eval_smoke/O19/seq_len_8_test/20261214_194833_faithful_twopass_kept-from`: the evaluator
+  loads the packed-trained adapter and reads the stored oracle sets (950 rows, exact set 950 / 950, kept 2.54 blocks).
+  The smoke adapter (80 train rows, one epoch; NOT a result) reads 0.786 on the 19 gateable types at seq 8.
+- **Shortcut seen in it:** on `steps_in_room` (49 / 50) and `crowd_count` (36 / 50) the prediction equals the number
+  of frames shown on every correct row. With a perfect-selection set the gold count IS the size of the kept set on
+  these types, so a reader trained on such sets can answer by counting the images, without reading them (the
+  "content-blind block counter" of the SOFTGATE verdict, 2026-09-21). Consequences: accuracy on dense counting types
+  behind oracle sets will measure "counts the images shown", and behind the fitted gate every false or missed frame
+  moves the answer by one. The gate-set rows and the non-counting types are the informative ones.
+- The 4-epoch run 358042 stays queued (pending, Priority). E1 re-reads: 358021 / 358022 running on n321, 358023
+  pending.
