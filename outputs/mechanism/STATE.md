@@ -2065,3 +2065,26 @@ instrument; what does not fix it and what remains).
   outputs/mechanism/e3_packed_lora/train_packed.py --data-root <staged> --configs seq_len_8 seq_len_16 --no-fence
   --layout paper --gate none --seed 0 --epochs 1 --limit 40 --val-limit 20 --output outputs/_scratch/e3_train_smoke`;
   no DRY_RUN). Verdict: running.
+
+## 2026-12-14 19:47 — E3 train smoke GREEN (358024); eval smoke and the 4-epoch run submitted
+
+- **358024 `e3_train_smoke`: COMPLETED, 00:09:18, n305 (A100), exit 0.** Run dir
+  `outputs/_scratch/e3_train_smoke/20261214_193417_paper_nofence_none/`: 80 train rows + 20 val rows, one epoch in
+  310 s, train_loss 0.213, val_acc 0.350 (majority 0.050), skips 0, adapter saved; `packed.json` in the output root.
+  The every-frame smoke of B1 (344030, same row counts, L40S) took 629 s: ratio 0.49, close to the frame ratio 0.44.
+- **Time estimate from it:** every-frame epochs took 8.75 h (A100) to 10 h (L40S) for 4,800 train + 600 val rows, so a
+  packed epoch is about 4.3-4.9 h and 4 epochs about 17-20 h. It fits 24 h, so the run goes on 24h_1g (QOS weight 20)
+  and not on 4d_1g (weight 3). A walltime kill keeps the best adapter saved so far.
+- **Job 358041** `e3_eval_smoke` (debug, 01:00:00): `sbatch/mechanism/e1_lora_reread.sbatch` with the smoke adapter,
+  `FAMILIES=O19 NLIST=8`, output root `outputs/_scratch/e3_eval_smoke`; dry-run read: `python -u
+  legacy/v2/experiments/evaluate.py --dataset mmred --config seq_len_8 --split test --adapter <smoke adapter> --arm
+  plain --two-pass --kept-from outputs/mechanism/e2_rules/kept/O19/seq_len_8.csv`. Pass: a finished run with
+  parse_fail 0. Verdict: pending.
+- **Job 358042** `e3_train_s0`: `sbatch -p l40s-public,a100-public --qos=24h_1g --time=24:00:00
+  --export=ALL,SEED=0,LIMIT=2400,EPOCHS=4,VAL_LIMIT=600 sbatch/mechanism/e3_train_packed.sbatch`; dry-run read:
+  `python -u outputs/mechanism/e3_packed_lora/train_packed.py --data-root <staged> --configs seq_len_8 seq_len_16
+  --no-fence --layout paper --gate none --seed 0 --epochs 4 --limit 2400 --val-limit 600 --output
+  outputs/mechanism/e3_packed_lora/train_ep4/seed0`. Run dir `outputs/mechanism/e3_packed_lora/train_ep4/seed0/
+  <stamp>_paper_nofence_none`, log `logs/e3_train_s0-358042.out`. Submitted before the eval smoke lands so it ages
+  in the queue; it is cancelled if the eval smoke fails. Verdict: pending.
+- E1 re-reads: 358021-23 on 12h_4g, two running and one pending at 19:47.
