@@ -1907,3 +1907,29 @@ instrument; what does not fix it and what remains).
   count held, `m3/ALPHA_N8-128_gated.md`).
 - Estimates given (mine, not measured): Visual Haystacks about 5 working days and 40-60 GPU-h to a table.
 - Artifact: outline proposed in chat; Tal: "dont write it yet". Nothing built.
+
+### 2026-12-14 15:30 — literature numbers: check against the papers (Tal: "can you just check them?")
+
+- Before: the numbers in `dataset_screen/SEARCH_*.md` and `docs/PRIOR_ART_VHS_SELECTION_2026-12-13.md` were read
+  through page-summary tools and carry "check against the PDF" notes. Two reading subagents now check them against
+  the arXiv HTML / PDF text directly (downloads in the session scratchpad; no job, no GPU). Known conflict to
+  settle: Qwen2.5-VL-7B on LongVideoBench at 64 frames is 60.0 in one file and 59.5 in the other.
+- Housekeeping: the trainer watcher shell (jobs 349460, 350146, 350147, all ended) was stopped.
+- After (16:00): both readers finished. **No table cell, derived share, quote or equation form in the checked
+  files is wrong.** Reports: `dataset_screen/LITCHECK_natural_video_2026-12-14.md`,
+  `dataset_screen/LITCHECK_visual_haystacks_and_gains_2026-12-14.md`; a dated correction note was added at the top
+  of the three `SEARCH_*` files and of `docs/PRIOR_ART_VHS_SELECTION_2026-12-13.md` (bodies left as returned).
+- What was wrong was the setting attached to two KFS-Bench numbers: (1) 59.5 / 64.0 (uniform, Qwen2.5-VL-7B, 64
+  frames) are on the full sets and 81.6 / 72.5 on the labelled subsets; the matched pairs are 60.0 -> 81.6
+  (LongVideoBench subset) and 63.1 -> 72.5 (Video-MME subset), both baselines being weighted means of the paper's
+  Table 7; (2) the paper states no frame count for the 81.6 / 72.5 cells and does not call them an oracle.
+- Not usable as a selector-against-oracle row: BOLT (its 56.85 is uniform sampling on the right video). Unmatched
+  frame budgets: ReKV, LSDBench. HERBench task cells are 100 questions (TSO BLIP gain = 2 questions).
+- Reworded for quoting: GAVR head (21, 10) holds for 4B / 8B only; GAVR's N = 10 ladder was from its replication
+  runs (main tables 0.654 / 0.678, 0.787 / 0.800, 0.834 / 0.866); pointer heads are in layers 20, 21, 23; ReToken's
+  LVBench 40.6 -> 48.6 is a cached-100-frames setting (raw 2 FPS 58.0); MIRAGE's 12 layers and top-1 / top-3 are
+  from its code; three Visual Haystacks items are read off figures.
+- Not checked: venues of CG-Bench / CG-AV-Counting / LongVideoBench, counts taken from annotation files, dataset
+  sizes and licences (none are in the papers); Ge et al. Fig. 3; all papers but KFS-Bench against HTML only (no PDF
+  tool on this machine). Subagents could not write report files; the two LITCHECK files are my transcription of
+  their returned tables.
