@@ -21,7 +21,7 @@ and report) or `inconclusive` (with the reason).
 | M2 | done (VNBench rerun at one tile) | 346248; 347347 | `outputs/mechanism/m2/` | MMReD: in band (needle e^s 2.4-2.5 at modules 21 / 26, counting 0.94). VNBench: share falls with N as the law says, but **the preference is far from the 7B's** (e^s 0.98-1.21 at five modules against 1.94): **changes the claim; Tal accepted the rewording 2026-12-10** (the law's form holds on both backbones, the preference constant is backbone- and dataset-specific); all-36-module photograph 349471: largest e^s 1.33 (module 13), no hidden peak |
 | M3 | done: N = 8..128 on three arms (gated N = 128: 346253, landed 2026-12-11; needle alpha 0.02 under the gate, table `m3/ALPHA_N8-128_gated.md`) | 346249, 346250, 349480; 346253 | `outputs/mechanism/m3/` | **changed the claim; Tal accepted the rewording 2026-12-09** (influence falls with N on every type; the gate removes the N dependence; a decay in the count remains under the gate). With N = 128: plain alpha 0.60 needle, 0.99 / 0.68 counting, 0.45 first_at_room, every interval above 0; table `m3/ALPHA_N8-128.md`. Caveat found: on the counting types the flip moves the answer state only 1.0-1.6 times a control edit |
 | M4 | done | 346251, 347349; 346252 cancelled; 347348 | `outputs/mechanism/m4/` | in band on both: Qwen plain alpha 0.02-0.31 (9 of 9 intervals above 0), gated within 0.07 of 0; InternVL (one tile) plain alpha 0.05-0.22 at module 21 (8 of 9 intervals above 0), gated within 0.08 of 0 |
-| B1 | 3-epoch runs trained, their evaluation running; 8-epoch runs training (Tal, 2026-12-10: must not be undertrained) | 344086-88 train; 345502-04 preview; 349460 + 350146-47 train 8 epochs (349458-59 preempted three times on n321, resubmitted); 349462 / 64 / 66 + 349467-69 eval | `outputs/mechanism/b1_lora/` | **3-epoch ladder (2026-12-11): the lift does not collapse** (LoRA - P +0.28 at seq 8, +0.21 at seq 128; above G at every N) -> reported to Tal as a likely "changes the claim" landing; formal verdict after the 8-epoch runs |
+| B1 | done (3-epoch and 8-epoch adapters, 3 seeds each, full test splits) | 344086-88 train; 345502-04 preview; 349460 + 350146-47 train 8 epochs (349458-59 preempted three times on n321, resubmitted); 349462 / 64 / 66 + 349467-69 eval 3 epochs; 354175-78 + 354938-39 eval 8 epochs | `outputs/mechanism/b1_lora/` | **changes the claim (2026-12-14, 8-epoch adapters, not undertrained by the rule of 2026-12-10): the lift does not collapse at N >= 32.** LoRA 0.874 / 0.784 / 0.638 / 0.542 / 0.481 at seq 8..128; LoRA - P +0.36 -> +0.26; above G at every N. What holds: the fall with N stays (0.39 from seq 8 to 128; on the fixed-k types 0.30, the frozen model's own 0.30, against 0.01 for the oracle read). Reported to Tal 2026-12-11 (3 epochs) and 2026-12-14 |
 | B2 | done | 345543; 345783, 346341 | `outputs/mechanism/b2/` | in band: SigLIP top-k below G on both (VNBench N=64 0.69-0.73 vs 0.868; MMReD seq 64 0.30-0.32 vs 0.446, seq 8 0.507-0.528 vs 0.560: nearest row 3.1 points below) |
 | B3 | done | 345474; 345475-76; 346141-43 | `outputs/mechanism/b3/` | in band on both: VNBench 0.864 -> 0.758 (paired N8 - N128 +0.057 [0.019, 0.095]); MMReD (constrained readout) 0.665 -> 0.344, the 7B 0.552 -> 0.250 |
 | C1 | done | 345490 (T/E); 345539-42, 346351, 346442, 347187 | `outputs/mechanism/c1/` | in band on all four: G - P +0.151 / +0.192 (VNBench N=64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64), every interval excludes 0 |
@@ -1747,3 +1747,120 @@ and report) or `inconclusive` (with the reason).
 - Seed 2 evaluations 354938 / 354939 pending on Priority; every public GPU is in use and the scheduler's estimate
   is 2026-12-18 (an upper bound that moves as running jobs end early; the four evaluations above started within
   30 minutes on a full cluster). Left as submitted; a waiter reports when they end.
+
+## 2026-12-14 10:55 — **B1 verdict (8-epoch adapters, three seeds): changes the claim. The LoRA lift does not collapse at N >= 32 (REPORT TO TAL)**
+
+- 354938 (`b1_ev8_s2`, n307, 5:59 h) and 354939 (`b1_ev8_s2_N128`, n322, 6:41 h) COMPLETED, exit 0; started 04:32
+  and 03:35 on 2026-12-14 (the scheduler's estimate had been 2026-12-18). Seed 2: 0.866 / 0.761 / 0.618 / 0.537 /
+  0.463 at seq 8..128. All fifteen reads: 0 parse failures in 18,000 rows.
+- Table per evidence regime: `outputs/mechanism/b1_lora/LADDER_8ep_vs_frozen.md` (written by the existing
+  `b1_by_regime.py`; P / G / O = the stored frozen ladder on the same rows). Mean of three seeds:
+
+  | regime (types) | reading | seq 8 | 16 | 32 | 64 | 128 |
+  |---|---|---|---|---|---|---|
+  | all 24 | LoRA, 8 epochs | 0.874 | 0.784 | 0.638 | 0.542 | 0.481 |
+  | all 24 | LoRA, 3 epochs | 0.798 | 0.725 | 0.606 | 0.518 | 0.426 |
+  | all 24 | frozen plain P | 0.515 | 0.415 | 0.348 | 0.285 | 0.220 |
+  | all 24 | gated two-pass G | 0.562 | 0.547 | 0.481 | 0.447 | 0.372 |
+  | all 24 | oracle two-pass O | 0.628 | 0.597 | 0.544 | 0.512 | 0.440 |
+  | fixed k = 1 (7) | LoRA, 8 epochs | 0.932 | 0.887 | 0.790 | 0.703 | 0.635 |
+  | fixed k = 1 (7) | P / G / O | 0.606 / 0.663 / 0.826 | 0.500 / 0.734 / 0.834 | 0.469 / 0.663 / 0.820 | 0.363 / 0.706 / 0.843 | 0.306 / 0.626 / 0.820 |
+  | growing k (12) | LoRA, 8 epochs | 0.886 | 0.775 | 0.603 | 0.512 | 0.462 |
+  | growing k (12) | P / G / O | 0.567 / 0.628 / 0.664 | 0.462 / 0.590 / 0.632 | 0.355 / 0.507 / 0.541 | 0.292 / 0.415 / 0.465 | 0.225 / 0.340 / 0.365 |
+  | whole video (5) | LoRA, 8 epochs | 0.767 | 0.664 | 0.508 | 0.387 | 0.311 |
+  | whole video (5) | P (= G = O) | 0.264 | 0.184 | 0.164 | 0.160 | 0.088 |
+
+  Seed spread of the all-24 row at most 0.055; row-level 95 % intervals of one seed about +-0.03.
+- **Verdict against the brief.** Band: "LoRA lifts N <= 16 and collapses at N >= 32". Changes the claim if: "LoRA
+  holds at N >= 32 -> the paper needs a training-alternative section". Landing: **changes the claim.** LoRA - P is
+  +0.36 / +0.37 / +0.29 / +0.26 / +0.26; the lift at seq 128 is 0.7 of the lift at seq 8 and is above the gate at
+  every length in the all-types row (+0.31 -> +0.11) and above the oracle read too (the frozen reader's level on
+  the kept set is the ceiling of G and O, and training moves that level). The adapters are not undertrained by
+  the rule of 2026-12-10 11:30 (best validation epoch 6, 5, 4 of 0..7). The 3-epoch ladder gave the same landing
+  on 2026-12-11; five more epochs add +0.08 at seq 8 and +0.02 to +0.06 at seq 32..128.
+- **What does not change.** (1) The fall with N stays: 0.39 from seq 8 to 128 over all types (3 epochs 0.37; frozen
+  plain 0.30; gate 0.19; oracle 0.19). On the seven fixed-k types, where the oracle read is flat (0.826 -> 0.820),
+  LoRA falls 0.932 -> 0.635: 0.30, the frozen model's own fall (0.606 -> 0.306), and from seq 64 the frozen gate
+  equals the trained reader (0.706 / 0.626 against 0.703 / 0.635) without any training. Training on short videos
+  shifts the level; it does not shift the slope. (2) Answers above 16 (unseen in training): 1 right of 318.
+  (3) E1 (3-epoch adapters, 19 gateable types): the same LoRA reader behind the gate is above itself on every
+  frame from seq 16 (0.642 against 0.467 at seq 128): the two are complementary, not rivals.
+- **Not run:** the 8-epoch adapters behind the gate (E1 used the 3-epoch ones); a LoRA trained with long videos
+  (outside the protocol: train <= 16).
+- Nothing further is submitted. The queue is empty. Closing summary follows.
+
+## 2026-12-14 11:10 — CLOSING SUMMARY of the campaign (Part A restructure + Part B mechanism cells)
+
+### What ran
+
+- **Part A**, steps R1-R15, each with its proof in `outputs/restructure/STATE.md`. R15 (docs, commit `dca2d6f`)
+  waits for Tal's review. Branch `restructure-2026-12`; nothing merged to `master`, nothing pushed by force.
+- **Part B**, the ten cells of the brief (S0, M1-M4, B1-B3, C1-C2), all with a verdict in the table at the top of
+  this file, and five extensions Tal asked for after 2026-12-11: E1 (other readers behind the kept sets), E2
+  (first / last rule; analysis only by Tal's decision), the count-axis tables, the dataset screen, D1 (HERBench
+  with its probe diagnostics), and a prior-art comparison (six papers read in full).
+- 95 jobs in `outputs/mechanism/jobs.tsv`: 77 completed, 12 cancelled by us, 5 failed, 1 timeout; about 550
+  GPU-hours, of which about 220 are the three 8-epoch trainers. Index of canonical runs: `INDEX.md`.
+- Rules kept: no edit under `legacy/`, no write into an existing run dir, no `RESULTS.md` entry, no pip install,
+  no artifact edit, no csv column or run-dir tag renamed. Two documents wait untracked for Tal:
+  `docs/RESULTS_DRAFT_2026-12-12.md`, `docs/PRIOR_ART_VHS_SELECTION_2026-12-13.md`.
+
+### What each cell found
+
+| cell | question | landing | finding |
+|---|---|---|---|
+| S0 | does every instrument run | green | all smokes green before their cells |
+| M1 | is the share law general on MMReD | in band | every type with fillers follows the k/N form (e^s 1.79 needle, 0.99-1.18 counting); gated filler mass 0 at every N |
+| M2 | is it a Qwen artefact | **changed the claim** (reworded, Tal 2026-12-10) | the form holds on InternVL3.5-8B; the preference constant is backbone- and dataset-specific (VNBench e^s at most 1.33 over 36 modules against 1.94) |
+| M3 | is the causal test general on MMReD | **changed the claim** (reworded, Tal 2026-12-09) | influence falls with N on every type (plain alpha 0.45-0.99); the gate removes the N dependence (needle alpha 0.02); a decay in the count remains under the gate; counting flips are weak edits (1.0-1.6 times a control) |
+| M4 | does it hold beyond MMReD | in band | VNBench: plain alpha positive on Qwen (9 of 9 intervals) and InternVL (8 of 9); gated within 0.08 of 0 |
+| B1 | does fine-tuning fix it | **changes the claim** (2026-12-14) | the LoRA lift holds at long N (+0.26 at seq 128, above G); the fall with N stays (0.30 on fixed-k types, the frozen model's own) |
+| B2 | can an outside selector replace the gate | in band | SigLIP top-k below G on both datasets (VNBench N = 64 0.69-0.73 against 0.868) |
+| B3 | does scale fix it | in band | the 32B falls too (VNBench 0.864 -> 0.758; MMReD 0.665 -> 0.344); it removes about 40 % of the 7B's drop on VNBench |
+| C1 | headline rows with intervals | in band | G - P +0.151 / +0.192 (VNBench N = 64 / 128), +0.045 / +0.162 (MMReD seq 8 / 64); every interval excludes 0 |
+| C2 | position or share | in band | kept frames at far positions keep the gain (far - P +0.151 of O - P +0.161 on VNBench): the loss is share, not distance |
+| E1 | other readers behind the gate | no band | 32B +0.03-0.10 over the 7B; LoRA behind the gate above LoRA on every frame from seq 16 |
+| E2 | selection rules | no band; analysis only | first / last rule lifts trigger types to 0.98 on oracle sets, 0.81-0.90 on gate sets |
+| count axis | accuracy against the count | analysis | VNBench gated 0.85-0.94 for k = 1-4, 0.62-0.65 for k = 5-6 at every N; MMReD counts above 16 right on 2 of 530 rows |
+| D1 | natural video (HERBench) | pass rule missed at N = 128 | oracle read flat in N (TSO 0.69-0.70 while plain falls 0.56 -> 0.31); the probe gate recovers about half on TSO, hurts AC and FAM at short N; regularisation, a richer head and more videos do not close it; TSO needs the exact evidence set |
+
+### What changes for the paper's four contributions
+
+The brief names no list; the four below are the ledger of 2026-09-14 (the law / the knockout / localization / the
+residual wall) as the December brief reads them (share law; causal test; decomposition with the gate as the
+instrument; what does not fix it and what remains).
+
+1. **The share law.** Stronger in breadth, narrower in wording. Breadth: every MMReD type with fillers, two
+   backbones, VNBench. Wording, twice: the preference constant is specific to backbone and dataset (M2), and the
+   formula itself is in print in at least five places (prior-art comparison, 2026-12-13). What is claimed is the
+   measurement on attention mass against N, the constancy of the preference in N, the measured dependence on the
+   number of evidence frames, and the link to the exponent below.
+2. **The causal test (influence exponent).** Holds on every type and on VNBench on both backbones; the gate sends
+   it to about 0. Reworded (M3): the counting exponent is not the needle's, and under the gate a decay in the
+   count remains, so "the gate removes the dependence on N", not "the gate removes the decay". The counting flips
+   are weak edits and are reported with that caveat. No prior paper found with an influence exponent.
+3. **The decomposition, with the gate as the instrument.** The headline rows now have intervals that exclude 0
+   (C1), the position control shows the loss is share and not distance (C2), and an outside selector does not
+   replace the model's own state (B2). Limits to state: "select, then re-read" is not new as an idea; on natural
+   video the oracle row carries the mechanism (flat in N on HERBench TSO) while the simple probe recovers about
+   half of it on one task and fails on two; counting tasks behind an oracle leak the answer through the number of
+   frames shown (AC) and cannot be mechanism evidence. The gate stays an instrument; no method claim on natural
+   video.
+4. **What does not fix it, and what remains.** Scale: unchanged claim (B3). **Fine-tuning: the claim changes
+   (B1).** "Fine-tuning does not fix it" is false as a statement about accuracy: a LoRA trained on short videos is
+   above the frozen gate at every length. What survives is a statement about the slope: training shifts the level
+   and leaves the fall (0.30 on fixed-k types, equal to the frozen model's), a gate removes the fall and leaves
+   the level, and the two add (E1). By the brief this needs a training-alternative section; the paper's main
+   table needs the LoRA row beside G, and the sentence "nothing is trained but the probe" becomes a property of
+   the instrument, not an argument that training is useless. The residual wall is confirmed and sharpened: counts
+   above 16 are never right under any reader, and the count decay under the gate starts at k = 5.
+
+### Open, and whose move it is
+
+- **Tal:** how the paper states the fine-tuning result (the section above is a proposal, not a decision);
+  whether to run the 8-epoch adapters behind the gate (about 20 GPU-h, the E1 route; the natural row for a
+  training-alternative section); the redrawn contribution list for the professors; `docs/RESULTS_DRAFT_2026-12-12.md`
+  against `RESULTS.md`; gate work on HERBench (stop, sub-query gate, or clip unit: each needs a mini-plan);
+  Visual Haystacks and LongVideoBench (space on `/rg`); two more fold seeds for the HERBench gate rows; the two
+  rival accounts raised by the prior art (maximum distractor; encode side against read side); R15 review.
+- **Nothing is queued or running.** Number freeze about 2027-01-03.
