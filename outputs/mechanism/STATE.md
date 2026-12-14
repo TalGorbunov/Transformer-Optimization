@@ -1941,3 +1941,15 @@ instrument; what does not fix it and what remains).
   Defaults taken as proposed (Tal gave no changes): my recommendations shown under each decision, marked as
   proposals; literature numbers only from the 2026-12-14 check; about 15 minutes of presenting. Every number comes
   from a stored table; source file kept under `outputs/mechanism/meeting_2026-12-16/`. No job, no GPU.
+- After (17:10): published, version 1: https://claude.ai/artifact/DcYqshiXwzetd7j5eYgThq (private to Tal until he
+  shares it). Source: `outputs/mechanism/meeting_2026-12-16/meeting_brief.html` (untracked prototype; republishing
+  the same path keeps the link). Nine sections as planned; the three task levels are a switch in section 2; the
+  literature section carries the selector-against-ideal-selection strip with the checked numbers and its caveats;
+  section 8 holds five decisions, each with a marked proposal.
+- Checks done: the page's script passes a syntax check. **The rendered page was not looked at** (no preview tool
+  in this session): layout, label collisions and the dark theme are unverified until Tal opens it.
+- Numbers added beyond the five figures, each from a stored table: VNBench by needles and per task
+  (`TWOPASS.md`), MMReD per type and by regime (`LADDER.md`, `LADDER_8ep_vs_frozen.md`), HERBench AC / FAM
+  (`D1_TABLES.md`), decomposition and positions at N = 64 (`c1/DECOMPOSITION.md`, `c2/POSITIONS_vnbench_N64.md`),
+  uniform sampling (`TWOPASS_UNIFORM.md`, from the 13:00 entry), temperature (DIAG D3).
+- Per the standing rule, no further edit or republish of the artifact without Tal's word.
