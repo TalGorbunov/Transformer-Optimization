@@ -1853,7 +1853,8 @@ instrument; what does not fix it and what remains).
    the level, and the two add (E1). By the brief this needs a training-alternative section; the paper's main
    table needs the LoRA row beside G, and the sentence "nothing is trained but the probe" becomes a property of
    the instrument, not an argument that training is useless. The residual wall is confirmed and sharpened: counts
-   above 16 are never right under any reader, and the count decay under the gate starts at k = 5.
+   above 16 are right on 2 of 530 rows (MMReD, every reader), and on VNBench the decay under the gate starts at
+   k = 5.
 
 ### Open, and whose move it is
 
