@@ -1933,3 +1933,11 @@ instrument; what does not fix it and what remains).
   sizes and licences (none are in the papers); Ge et al. Fig. 3; all papers but KFS-Bench against HTML only (no PDF
   tool on this machine). Subagents could not write report files; the two LITCHECK files are my transcription of
   their returned tables.
+
+### 2026-12-14 16:20 — meeting artifact: build started (Tal: "can you go ahead and create the artifact?")
+
+- Before: one scrolling page for the 2026-12-16 meeting, nine sections as proposed at 13:40 (setup, the problem
+  with the three task levels, mechanism, test, regular fixes, what remains, where we stand, decisions, appendix).
+  Defaults taken as proposed (Tal gave no changes): my recommendations shown under each decision, marked as
+  proposals; literature numbers only from the 2026-12-14 check; about 15 minutes of presenting. Every number comes
+  from a stored table; source file kept under `outputs/mechanism/meeting_2026-12-16/`. No job, no GPU.
