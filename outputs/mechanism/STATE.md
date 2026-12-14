@@ -1892,3 +1892,18 @@ instrument; what does not fix it and what remains).
 - Figures redrawn: series renamed ("standard read: all N frames"; "other frames masked" for the influence
   figure, which is the one-forward oracle-masked arm of `probe_hahn`, not the two-pass re-read); fig4 left panel
   now shows the ordering + counting rows.
+
+## 2026-12-14 13:40 — meeting preparation: correction on the temperature test; artifact plan put to Tal (not written)
+
+- **Correction of what was told to Tal at 13:00:** attention sharpening WAS tested on the official MMReD data, not
+  only on the retired custom data: DIAG cell D3 (`outputs/diag/STATE.md`, 2026-09-22 17:35 and 2026-09-23 00:20;
+  jobs 156700, 156776; frozen 7B, question-first layout, temperature on decoder modules >= 12, 50 official rows
+  per type). Needle exact match at N = 32: 0.60 base, 0.54 / 0.44 / 0.34 / 0.22 at tau 1.5 / 2 / 3 / 4; at N = 128:
+  0.24, 0.26 / 0.24 / 0.14 / 0.10. The needle's relative edge rises (x2.7 -> x3.5) while the freed mass goes to the
+  prompt / sink tokens and the needle's absolute mass falls. log-N scaling: no effect. Caveats for the paper: the
+  question-first layout, 50 rows, code now under `legacy/v2`.
+- Answers given: figure 3 is `char_at_frame` (one evidence frame at every N), which is why the masked line is flat;
+  on counting types the masked exponent is 0.58-0.66 because the count grows with N (-0.04 / -0.07 in N with the
+  count held, `m3/ALPHA_N8-128_gated.md`).
+- Estimates given (mine, not measured): Visual Haystacks about 5 working days and 40-60 GPU-h to a table.
+- Artifact: outline proposed in chat; Tal: "dont write it yet". Nothing built.
