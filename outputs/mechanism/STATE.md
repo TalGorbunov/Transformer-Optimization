@@ -2035,3 +2035,22 @@ instrument; what does not fix it and what remains).
   --limit 40 --val-limit 20 --output outputs/_scratch/e3_train_smoke`. Run dir `outputs/_scratch/e3_train_smoke/
   <stamp>_paper_nofence_none`, log `logs/e3_train_smoke-357994.out`. Pass: skips 0, loss finite, val above the
   majority answer or equal on 20 rows, adapter saved. Verdict: pending (every GPU busy at 20:10).
+
+## 2026-12-14 19:31 (clock time) — queue: every shared GPU in use; E1 re-reads moved to a higher-priority QOS
+
+- **Correction of today's timestamps:** the headings "19:20", "19:50" and "20:15" above were estimated and ran ahead
+  of the clock; the real time of this entry is 19:31 (`date`). The order of the entries is right.
+- **Why the jobs pend (Tal asked):** reason `Priority` on all of them. All 104 GPUs of a100-public, l40s, rtx6k, h200
+  and b200 are allocated; over 200 jobs of other users are pending. Nothing is wrong with the jobs. The scheduler's
+  estimated starts at 19:30: smoke 357994 on 2026-12-15 11:10; the three re-reads on 2026-12-16 12:40-13:00 (worst
+  case: estimates assume every running job uses its full time limit).
+- **QOS priority weights** (`sacctmgr show qos`): 2h_2g 84, 12h_4g 54, 24h_1g 20, 24h_4g 18, 72h_8g 10, 4d_1g 3.
+  The re-reads sat on 24h_1g (job priority 148,477; the smoke on 2h_2g has 183,772). The 4-epoch trainer planned on
+  4d_1g would have the lowest weight of all: it goes on 24h_1g instead if its measured time fits 24 h.
+- **Done:** 357953-55 cancelled (never started) and resubmitted on 12h_4g (3 free slots), `--time=10:00:00`,
+  `-p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317` (the wrapper skips finished cells, so a
+  preemption on an owner node costs one cell): **358021 / 358022 / 358023** `e1_lora8_s{0,1,2}`, same adapters,
+  `--export` and output roots as before; job priority 164,813. Verdict: pending.
+- **Found, not used:** partition `debug` (n305, 8 A100, 7 free at 19:30; QOS `debug`: 1 GPU per job, 1 running job
+  per user, 2 h; in our association's QOS list). Nothing from this repo has run there: asked Tal before using it for
+  the smoke.
