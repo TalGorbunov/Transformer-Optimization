@@ -1878,3 +1878,17 @@ instrument; what does not fix it and what remains).
 - Positions put to Tal in chat (his to accept or change): mechanism paper with the gate as the instrument; the
   focus is dilution of evidence with length, with aggregation as the k axis and the residual count limit.
   Nothing else started; no job queued.
+
+## 2026-12-14 13:00 — meeting figures, second draft after Tal's questions; 7B against 32B split by task family
+
+- Tal's questions on the first draft: how frames are sampled, what "every frame" and the "gated" influence line
+  are, whether the 32B's fall is visible, how tasks should be separated, the preference constant.
+- New number (stored runs, no job): the B3 runs split by task family on the shared rows (150 per family and N).
+  Retrieval: 7B 0.967 / 0.960 / 0.953 / 0.947 / 0.920, 32B 0.967 / 0.980 / 0.967 / 0.967 / 0.967. Ordering: 7B
+  0.920 / 0.947 / 0.893 / 0.840 / 0.673, 32B 0.907 / 0.913 / 0.873 / 0.853 / 0.793. Counting: 7B 0.620 / 0.507 /
+  0.460 / 0.413 / 0.387, 32B 0.720 / 0.667 / 0.600 / 0.613 / 0.513. Ordering + counting without `cnt_edit2` (at
+  0.2 under every reading), 250 rows: 7B 0.860 -> 0.596, 32B 0.900 -> 0.736. Row sets differ between N (planted
+  protocol skips rows), as in `b3/SCALE_vnbench.md`.
+- Figures redrawn: series renamed ("standard read: all N frames"; "other frames masked" for the influence
+  figure, which is the one-forward oracle-masked arm of `probe_hahn`, not the two-pass re-read); fig4 left panel
+  now shows the ordering + counting rows.
