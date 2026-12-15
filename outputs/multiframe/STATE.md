@@ -75,3 +75,23 @@
   10, never to the right number") was wrong in its second half: to be corrected in chat.
 - Still to do in stage 0: nothing. L1-L4 wait for Tal's OK. Queue: 358481 running; E3 re-reads 358655-58 pending
   (logged in `outputs/mechanism/STATE.md`).
+
+## 2026-12-15 19:02 — L1 (evidence ladder): mini-plan proposed to Tal, NOTHING written or submitted
+
+- **Tal:** "write the mini plan for the ladder". Also today: CLAUDE.md now says no code file (`.py`, `.sbatch`,
+  `.sh`) is committed before Tal has gone over it.
+- **Read for the plan (no file changed):** `experiments/evaluate.py` (`--kept-from`: one kept set per qid per run,
+  read from the `qid` / `kept` columns of a csv; `correct` is scored against the OFFICIAL gold), `core/method.py`
+  (`load_kept_sets`, `kept_sample`), `core/mmred.py` (`evidence_frames`, `recompute_answer`: None on a tie),
+  `core/prompt.py` (`exact_match`; the prompt never states the number of frames), `sbatch/mechanism/chain.sbatch`
+  + `sbatch/lib/run_chain.py` (one model load for many runs; a finished command is skipped on resubmit).
+- **Row count (CPU, throwaway, nothing written):** seq 16 + 32 test, 17 multi-evidence types, prefix rungs
+  j = 1, 2, 3, 4, 6, 8 with a defined gold on the sub-video, pooled over the two lengths: class B 767 / 691 / 604 /
+  529 / 398 / 295; class C 265 / 248 / 224 / 205 / 177 / 154; class D 223 / 194 / 249 / 268 / 304 / 322. Class D
+  loses many small prefixes to ties (377 of 600 rows at j = 1: `room_empty`, `spend_together`, `spend_alone`,
+  `who_spend`, `where_spend`); B loses `last_at_room` rows with several occupants. Rows with every rung 1-4
+  defined: B 491, C 205, D 111; every rung 1-8: B 240, C 154, D 67. Singles (evidence frame 2, 3, 4 alone): 3,016.
+  Total 9,133 reads, 25,218 frames (2.8 per read): about 2 GPU-h at the measured 0.5-0.6 s per short read.
+- **Proposed:** two prototypes under `outputs/multiframe/ladder/` (`build_ladder_kept.py`, `ladder_table.py`), one
+  cell file `sbatch/multiframe/cells/l1_ladder.txt` for the unchanged chain runner; CPU checks -> smoke on `debug`
+  -> two chain jobs (one per length). Nothing in `core/`, `experiments/`, `legacy/`. Waiting for Tal's OK.
