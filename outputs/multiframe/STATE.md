@@ -30,3 +30,48 @@
   frames. This cuts against "not counting-specific": reported to Tal.
 - Limits: classes are confounded with type difficulty; class C frozen at 1 frame is 0.49 because `crowd_count` fails
   at every size (1 / 21 at one frame); small cells (class D at 1-4 frames: 22-31 rows, two types).
+
+## 2026-12-15 17:56 — S1 on real video and S3 (stored tables and pairs, no new job)
+
+- **Branch note:** Tal merged PR #7 and the working tree has been on `master` since 2026-12-15 16:31 (his checkout
+  and pull). Commits `bf2964f` and later are local commits on `master`, not pushed.
+- **S1, VNBench + HERBench:** `outputs/multiframe/stored/class_tables_video.py` (prototype; parses the tracked
+  tables `scaleup/vnbench/qwen2.5-vl-7b/s4_method/TWOPASS.md` and `mechanism/d1_herbench/D1_TABLES.md`) ->
+  `outputs/multiframe/stored/S1_video.md`. Anchor met (class A plain = mean of the three ret_* rows: 0.98, 0.95).
+  Frozen 7B, planted sampling, N = 8 -> 128:
+
+  | dataset, class | every frame | oracle sets, re-read | gate sets, re-read |
+  |---|---|---|---|
+  | VNBench A retrieval (1 needle) | 0.98 -> 0.95 | 0.98 -> 0.98 | 0.97 -> 0.96 |
+  | VNBench C counting (1-6 needles) | 0.79 -> 0.48 | 0.96 -> 0.92 | 0.95 -> 0.91 |
+  | VNBench D ordering (4 needles) | 0.92 -> 0.66 | 0.99 -> 0.99 | 0.98 -> 0.98 |
+  | HERBench D TSO (4 moments) | 0.56 -> 0.31 | 0.70 -> 0.69 | 0.56 -> 0.49 |
+  | HERBench C AC (1 moment on most rows) | 0.69 -> 0.29 | 0.91 -> 0.82 | 0.45 -> 0.47 |
+
+- **S1 verdict:** claim 1 holds on both video datasets (fall 0.03 in class A against 0.26-0.40 in C / D): not in
+  the "changes the claim if" column. Claim 2 holds more strongly than the brief expected: on real video selection
+  removes the whole fall in classes C and D too (VNBench ordering 0.99 flat, counting 0.90-0.96; the residue is
+  `cnt_insert1` at 5-6 needles, 0.62-0.67, COUNT_AXIS). So with at most 4 evidence frames the frozen reader
+  combines them once the distractors are gone; a failure to combine shows only on MMReD (frozen class D 0.73 at 4
+  frames, 0.33 at 5-8; counting types from 2-3 frames) and on VNBench at 5-6 needles. "The standard fixes do not
+  repair multi-frame questions" is false on VNBench for the gate + re-read.
+- **S3:** `outputs/multiframe/stored/flip_answers_all.py` (prototype; imports `newest_finished_run` from
+  `mechanism/count_axis/flip_answer_table.py`) -> `outputs/multiframe/stored/S3_flip_answers.md`. Every stored
+  pair of M3 (MMReD) and M4 (VNBench), first-token answers, pooled over N. Anchor met (`steps_in_room` gated
+  21 / 83, `crowd_count` gated 21 / 87 = the sums of FLIP_ANSWER.md).
+  - MMReD, gated arm (only evidence visible), answer changed after a gold-changing edit: `char_at_frame` (A)
+    150 / 150; `first_at_room` (B) 17 / 143; `steps_in_room` 21 / 83; `crowd_count` 21 / 87; `rooms_visited`
+    1 / 109. Control edit: 0 on every type.
+  - VNBench, plain arm, one needle replaced by a filler, among pairs answered right before: retrieval 80 / 100,
+    71 / 100, 68 / 89 changed; counting `cnt_edit1` 35 / 72, `cnt_insert1` 19 / 46 (a reader that counts must
+    change on every pair); ordering 26 / 97, 57 / 93, 30 / 63 (an order of three can still pick the option, so
+    unchanged is not an error there). The VNBench gated arm is the fenced one-forward read, which answers the
+    multi-needle tasks at 0.18-0.31 before any edit (the known fence cost): not informative for C / D.
+  - Descriptive only (no band). Limits: first token, 4-option letters on VNBench (chance 0.25), 100 pairs a task.
+- **Correction of FLIP_ANSWER.md (mechanism, count_axis):** its "right after" column scored `crowd_count` as
+  gold + 1, but a `crowd_count` edit can lower the gold. The script now uses the stored margin on the second
+  member's own gold. Changed cells: gated gold 1: 0 -> 3 of 10, gold 2: 0 -> 2 of 12; plain gold 1: 0 -> 3,
+  gold 2: 0 -> 1. "Answer changed" and every `steps_in_room` cell are unchanged. What I told Tal ("1 -> 2: 4 of
+  10, never to the right number") was wrong in its second half: to be corrected in chat.
+- Still to do in stage 0: nothing. L1-L4 wait for Tal's OK. Queue: 358481 running; E3 re-reads 358655-58 pending
+  (logged in `outputs/mechanism/STATE.md`).
