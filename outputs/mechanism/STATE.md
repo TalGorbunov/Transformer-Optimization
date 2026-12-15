@@ -2161,3 +2161,20 @@ instrument; what does not fix it and what remains).
   `steps_in_room` at count 3 is 1 / 42 (3 ep: 1 / 42) and at count 0 (empty set, text only) only 48 / 180;
   `crowd_count` at count 3 rises to 28 / 63 (3 ep: 10 / 63). A reader trained on every frame was never shown an
   evidence-only prompt; the packed-trained reader of E3 is the matched case (with the block-counting caveat above).
+
+## 2026-12-15 15:52 — stored M3 pairs re-read as a behaviour test: the answer does not move when an evidence frame is added
+
+- **No new job.** Tal asked for a concrete causal test of the aggregation failure. The flip-test runs of M3 (jobs
+  346249 / 346250 / 346253) store the first-token answer of both members of every pair (`logits.csv`: `pred_base`,
+  `pred_flip`); only the hidden-state distance had been tabulated. Script
+  `outputs/mechanism/count_axis/flip_answer_table.py` (prototype) -> `outputs/mechanism/count_axis/FLIP_ANSWER.md`.
+- **Gated arm (only evidence frames visible; a pair = one more evidence frame shown), frozen 7B, pooled over N:**
+  `steps_in_room`: gold 0 -> 1 the answer changes in 19 / 19 pairs (right after: 19); 1 -> 2 in 0 / 11; 2 -> 3 in
+  0 / 13; 3 -> 4 in 0 / 11; from 4-8 in 2 / 29. Control edit (gold kept): 0 / 33. `crowd_count`: 0 -> 1 in 9 / 10;
+  1 -> 2 in 4 / 10 (never to the right number); 2 -> 3 in 0 / 12.
+- **Reading:** the frozen reader answers "is there one" and not "how many": the first evidence frame moves the
+  answer, each further one does not. Same picture as the count axis (oracle sets: gold 2-4 answered "1" on 29 of 40
+  rows) and as the M3 regression (state change per added frame falls as count^-0.66 / -0.71, no dependence on N
+  under the gate). Limits: first-token answer of the fenced gated read, 10-30 pairs per cell, counting types only;
+  the comparison and ordering types were never flipped.
+- 358042 (E3 trainer) running, 358481 (seed-2 cell) pending.
