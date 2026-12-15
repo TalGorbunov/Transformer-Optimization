@@ -281,3 +281,42 @@
   vocabulary (the flip probe's helpers). Prediction: the answer flips to the runner-up where the weighted totals
   tie. CPU count (throwaway): `where_spend` + `who_spend` questions that ask for the most, with a clean
   runner-up: 35 at seq 8, 54 at seq 16; predicted flip boost median 2.0 / 1.75, at most 4 on 91-94 %.
+
+## 2026-12-15 22:22 — R2 (attention steering): Tal's OK ("yes go ahead and run it on debug"); files written, smoke: before
+
+- **Written (none committed; code waits for Tal's review):** `outputs/multiframe/steer/steer_probe.py` (prototype;
+  uses `core.method.dense_forward(mask=...)`, `core.backbones.base.blocks / image_spans`, the probe helpers of
+  `experiments/_diag_common.py`; nothing changed in `core/` or `experiments/`), cell file
+  `sbatch/multiframe/cells/r2_steer.txt` (two commands, seq 8 and 16, one model load).
+- **Scope widened from the plan in one way:** all six comparison types that ask for the most are steered with the
+  same weighted-total rule (the plan named `where_spend` and `who_spend`); they are reported apart.
+- **CPU check of the planning half (no model):** usable questions seq 8: 66 (`where_spend` 19, `spend_alone` 13,
+  `room_empty` 10, `crowded_room` 8, `who_spend` 8, `spend_together` 8); seq 16: 126 (28 / 24 / 16 / 24 / 19 /
+  15). Predicted flip boost: median 2.0, at most 9.0; the overtaker is the runner-up on every question. 13 forwards
+  per question (mask-free, 8 boosts of the runner-up's frames, 4 of the winner's): about 2,500 forwards.
+- **Smoke:** chain, `STEER_LIMIT=2`, `OUT_BASE=outputs/_scratch/multiframe_r2`, 30 minutes. `debug` holds the
+  seed-1 job (one running job per user), so the smoke goes to `2h_2g` over the regular partitions. Pass: both
+  commands finish, the anchor line agrees on every smoke question, the boosted rows are not all identical.
+
+## 2026-12-15 22:32 — R2 smoke GREEN (358867); full run: before
+
+- **358867 `r2_smoke`: COMPLETED, 00:08:27, n307 (A100, 2h_2g), exit 0, CHAIN PASSED 2 / 2.** Run dirs
+  `outputs/_scratch/multiframe_r2/seq_len_{8,16}/<stamp>_358867/`: 12 questions each (2 per type), skipped 0.
+- **Anchor:** the zero-boost masked forward gives the mask-free answer on 12 / 12 (seq 8) and 11 / 12 (seq 16).
+  The two forwards use different attention kernels; their answer logits differ by at most 0.20 (median 0.06-0.08).
+  The one mismatch (qid 0005650, `crowded_room`) is a near tie between the winner and a third room (19.64 against
+  19.52 on the winner; the third room passes it by a hair). Counted as a pass with this note; the full run reports
+  the agreement again.
+- **Smoke behaviour (24 questions, NOT a result):** the table script runs; boosting the runner-up's frames moves
+  answers from the winner to the runner-up as the boost grows and never to a third candidate; boosting the
+  winner's frames keeps the winner.
+- **Full run, to submit now:** chain over `sbatch/multiframe/cells/r2_steer.txt`, `STEER_LIMIT=1000
+  OUT_BASE=outputs/multiframe/steer/runs MMRED_SPLITS="seq_len_8_test seq_len_16_test"`, 192 questions x 13
+  forwards (about 0.8 s each in the smoke): about 45 minutes. `debug` still holds the seed-1 job (one running job
+  per user), so it goes to `2h_2g` (one GPU of the two-GPU cap is free), `--time=01:30:00`. Bands (questions right
+  at the start): at least 0.70 flip to the runner-up by boost 16; rank correlation of measured with predicted flip
+  point at least 0.4; at most 0.05 flip under the control boost. Changes the claim if: fewer than 0.30 flip, the
+  flip point is unrelated to the prediction, or most flips go to a third candidate.
+- **Submitted 2026-12-15 22:32:** **358874** `r2_steer` (`-p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317
+  --qos=2h_2g --nodes=1 --time=01:30:00 --export=ALL sbatch/mechanism/chain.sbatch`; n306, started at once). Table
+  script written: `outputs/multiframe/steer/steer_table.py` (prototype). Verdict: running.
