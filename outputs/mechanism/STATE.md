@@ -2190,3 +2190,32 @@ instrument; what does not fix it and what remains).
 - Correction of what I told Tal earlier today: the flip probe does NOT cover the comparison types (a strict-argmax
   type has no one-move pair, `core/data/mmred_flips.py`); they go through the ladder.
 - 358042 (E3 trainer) running, 358481 (seed-2 cell) pending.
+
+## 2026-12-15 17:52 — E3 trainer finished (358042); seed-2 cell 358481 started and verified; E3 re-reads: before
+
+- **358042 `e3_train_s0`: COMPLETED, 15:34:54, n311 (A100), exit 0.** Run dir
+  `outputs/mechanism/e3_packed_lora/train_ep4/seed0/20261215_012221_paper_nofence_none/` (report.txt,
+  val_by_epoch.csv, adapter). Validation (600 rows, evidence-only prompts, seq 8 + 16) by epoch: 0.860 / 0.865 /
+  **0.882** / 0.870; train loss 0.045 / 0.033 / 0.031 / 0.028; skips 0; majority 0.055. The saved adapter is the
+  best epoch (epoch 2, written 13:04). For scale: the every-frame trainer of B1 (seed 0) reached 0.700-0.778 on its
+  own (every-frame) validation prompts. Not comparable across prompts: the packed validation rows show evidence only.
+- **358481 `e1_lora8_s2b`** started 17:49 on n321 after 6 h pending; `verify_submit.sh` PASS (seed-2 8-epoch
+  adapter, `--config seq_len_128 --split test --arm plain --two-pass --kept-from e2_rules/kept/G19/seq_len_128.csv`,
+  output root `e1_readers/lora_8ep/seed2/G19/seq_len_128_test`). Verdict: running.
+- **E3 re-reads (the last step of the mini-plan Tal OK'd on 2026-12-14): to submit now.** The packed adapter reads
+  the stored oracle (`O19`) and gate (`G19`) sets, N = 8..128, through `sbatch/mechanism/e1_lora_reread.sbatch`,
+  output root `outputs/mechanism/e1_readers/lora_packed_4ep/seed0/`. Dry-run read for all 10 cells: `python -u
+  legacy/v2/experiments/evaluate.py --dataset mmred --config seq_len_<N> --split test --adapter <packed adapter>
+  --arm plain --two-pass --kept-from outputs/mechanism/e2_rules/kept/<family>/seq_len_<N>.csv --output <root>/
+  <family>/seq_len_<N>_test`. Measured cell times of 358021 (L40S): N = 8 / 16 / 32 / 64 / 128 = 13-16 / 14-17 /
+  20-23 / 35-38 / 60-66 min, so 5 GPU-h in all. Every GPU is allocated (preflight 17:51), so four short jobs for
+  backfill: per family, N = 8 16 32 on `2h_2g` (`--time=02:00:00`) and N = 64 128 on `12h_4g`
+  (`--time=03:30:00`); free slots 3 and 2. The wrapper skips finished cells, so a timeout or preemption costs one
+  cell. Pass: 10 finished runs, parse_fail 0. Reading caveat (2026-12-14 20:14): on the dense counting types behind
+  oracle sets the gold is the number of frames shown.
+- **Submitted 2026-12-15 17:52** (`-p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317 --export=ALL`, env
+  `ADAPTER=<packed adapter> SEED=0 OUTPUT_ROOT=outputs/mechanism/e1_readers/lora_packed_4ep/seed0`):
+  **358655** `e3_read_O19a` (`2h_2g`, 02:00:00, `FAMILIES=O19 NLIST="8 16 32"`), **358656** `e3_read_O19b`
+  (`12h_4g`, 03:30:00, `FAMILIES=O19 NLIST="64 128"`), **358657** `e3_read_G19a` (`2h_2g`, G19, 8 16 32),
+  **358658** `e3_read_G19b` (`12h_4g`, G19, 64 128). Logs `logs/e3_read_<family><a|b>-<id>.out`. All pending
+  (Priority / Resources). A background waiter verifies each command line at start. Verdict: pending.
