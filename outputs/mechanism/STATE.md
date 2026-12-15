@@ -2219,3 +2219,15 @@ instrument; what does not fix it and what remains).
   (`12h_4g`, 03:30:00, `FAMILIES=O19 NLIST="64 128"`), **358657** `e3_read_G19a` (`2h_2g`, G19, 8 16 32),
   **358658** `e3_read_G19b` (`12h_4g`, G19, 64 128). Logs `logs/e3_read_<family><a|b>-<id>.out`. All pending
   (Priority / Resources). A background waiter verifies each command line at start. Verdict: pending.
+
+## 2026-12-15 17:56 — correction of the 15:52 entry (FLIP_ANSWER.md, `crowd_count` "right after")
+
+- The "right after" column scored every pair as gold + 1. A `crowd_count` edit is the first one-character move
+  that changes the gold, up or down, so that scoring was wrong for the pairs where the gold falls.
+  `flip_answer_table.py` now reads the stored margin on the second member's own gold (`margin_flip` > 0);
+  FLIP_ANSWER.md regenerated. Changed cells: gated gold 1: 0 -> 3 of 10 right after, gold 2: 0 -> 2 of 12; plain
+  gold 1: 0 -> 3, gold 2: 0 -> 1. So "1 -> 2 in 4 / 10 (never to the right number)" above should read "gold 1: the
+  answer changes in 4 / 10, right after in 3 / 10". The "answer changed" column, every `steps_in_room` cell and the
+  reading (the first evidence frame moves the answer, later ones do not) are unchanged.
+- Branch note: the working tree is on `master` since Tal's checkout and pull at 16:31 (PR #7 merged by Tal);
+  commits from `bf2964f` on are local to `master`, not pushed.
