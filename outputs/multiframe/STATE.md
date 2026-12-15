@@ -342,3 +342,35 @@
   one-seed limit is removed. Brief section 9 still shows seed 0 and says "one seed": an update is proposed to Tal,
   not made (artifact rule).
 - 358874 (R2 steering) still running.
+
+## 2026-12-15 23:30 — R2 steering done (358874): after. ONE BAND FAILED, IN THE "CHANGES THE CLAIM IF" COLUMN: stopped, reported to Tal
+
+- **358874 `r2_steer`: COMPLETED, 00:55:22, n306 (A100, 2h_2g), exit 0, CHAIN PASSED 2 / 2;** `verify_submit.sh`
+  PASS. Run dirs `outputs/multiframe/steer/runs/seq_len_8/20261215_223515_358874` (66 questions) and
+  `seq_len_16/20261215_224923_358874` (126), skipped 0. Table `outputs/multiframe/steer/R2_STEER.md`
+  (`steer_table.py`). **Anchor met:** boost 1 against the mask-free forward, same answer on 189 / 192 (0.984).
+- **What held (frozen 7B, questions answered right at boost 1):**
+  - `where_spend` (each frame counts for one room; 23 questions): boosting the runner-up's frames, share answering
+    the runner-up at boost 1.5 / 2 / 3 / 4 / 8 / 16 = 0.30 / 0.43 / 0.65 / 0.74 / 0.87 / 0.91 (21 / 23); a third
+    candidate at most 1 / 23; mean margin +2.73 -> -4.12. Control direction (boost the winner's frames): winner
+    kept 23 / 23 at every boost, margin +2.73 -> +6.20.
+  - `who_spend`: 14 / 16 flip to the runner-up by boost 16, 1 to a third; control keeps 15 / 16.
+  - Every `where_spend` / `who_spend` question, right or wrong at the start (74): the margin falls with the
+    runner-up boost on 74 / 74 and rises with the winner boost on 71 / 74.
+- **What failed:**
+  - **Flip point against the prediction (band: rank correlation at least 0.4):** `where_spend` -0.33 (21
+    questions), all six types +0.02 (55). The median measured / predicted ratio is near one (0.90 / 1.22), but
+    question by question the flip point does not follow the frame-count tie point. This is the "flip point is
+    unrelated to the prediction" row of the "changes the claim if" column.
+  - All six types pooled: 0.68 flip to the runner-up by boost 16 (band 0.70), 0.11 to a third, and the control
+    boost flips 0.15 (band 0.05). The misses are `room_empty` and `spend_alone`, where one frame counts for
+    several candidates (0 / 9 and 8 / 15 to the runner-up; control keeps 6 / 9 and 7 / 15).
+- **Exploratory (one-off, from steer.csv; not a table of record):** the measured flip point follows the model's own
+  starting margin (rank correlation 0.91 on `where_spend`, 0.76 with `who_spend`, 0.50 on all six), and that
+  starting margin is unrelated to the frame-count prediction (0.16 over all 47 `where_spend` questions).
+- **Verdict:** attention to a candidate's frames causally moves that candidate's answer score, in the predicted
+  direction and with a dose response, on the two types where a frame counts for one candidate. The quantitative
+  claim "the frozen model's answer is an equal-weight average over frames, so the balance point is the ratio of
+  frame totals" is NOT supported: the frozen model's margin does not track the frame totals to begin with. Stopped
+  here (rule: a cell in its "changes the claim if" column is reported, not continued). Nothing added to the brief.
+- Limits: 23 + 16 questions carry the flip result; one model; the boost acts at every layer and head.
