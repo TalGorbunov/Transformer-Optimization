@@ -1,0 +1,14 @@
+=== ATTN PHOTO arm=plain vnbench/planted_N8_test qtypes=['ret_insert1', 'ret_insert2', 'ret_edit1', 'ord_insert1', 'ord_insert2', 'ord_edit1', 'cnt_insert1', 'cnt_edit1', 'cnt_edit2'] layers=[0, 1, 2] samples=3 (skips: {}) ===
+  cnt_edit1        k=2   L0   evid 0.1777  nonevid 0.5330  other 0.2893  (head-mean, n_rows=4)
+  cnt_edit1        k=2   L1   evid 0.1772  nonevid 0.5312  other 0.2916  (head-mean, n_rows=4)
+  cnt_edit1        k=2   L2   evid 0.1778  nonevid 0.5318  other 0.2904  (head-mean, n_rows=4)
+  ord_edit1        k=4   L0   evid 0.3556  nonevid 0.3549  other 0.2894  (head-mean, n_rows=4)
+  ord_edit1        k=4   L1   evid 0.3553  nonevid 0.3534  other 0.2913  (head-mean, n_rows=4)
+  ord_edit1        k=4   L2   evid 0.3536  nonevid 0.3557  other 0.2907  (head-mean, n_rows=4)
+  ret_edit1        k=1   L0   evid 0.0885  nonevid 0.6220  other 0.2895  (head-mean, n_rows=4)
+  ret_edit1        k=1   L1   evid 0.0889  nonevid 0.6199  other 0.2912  (head-mean, n_rows=4)
+  ret_edit1        k=1   L2   evid 0.0888  nonevid 0.6205  other 0.2907  (head-mean, n_rows=4)
+  headscan top: L1_h1 0.8067, L1_h0 0.6555, L1_h2 0.6555, L0_h3 0.6134, L0_h1 0.5630, L0_h2 0.4874, L2_h3 0.4874, L2_h2 0.4790
+  first-token cnt_edit1        acc 1.000  median margin +0.019  n=1
+  first-token ord_edit1        acc 0.000  median margin -0.192  n=1
+  first-token ret_edit1        acc 0.000  median margin -0.024  n=1

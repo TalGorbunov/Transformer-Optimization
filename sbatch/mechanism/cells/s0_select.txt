@@ -1,0 +1,26 @@
+# MECHANISM S0 for the selectors (experiments/select_frames.py), on the rows of cells/s0_readers.txt:
+#   unit test   tests/test_select_frames.py (CPU; here because the CPU partition is starved)
+#   gate        the stored gate gate_L20_fitB applied to the smoke's capture of VNBench planted N=64, then the
+#               scan-free read of those kept sets. Must equal the smoke's in-scan run on the same rows
+#               ($S/readers/vnbench_N64_G_inscan): same `kept`, same `raw`.
+#   siglip      SigLIP top-k on VNBench planted N=8 and MMReD seq_len_8, then the read of one kept file each.
+# Submit: sbatch/mechanism/chain.sbatch with OUT_BASE=outputs/_scratch/mechanism_s0.
+S=$OUT_BASE
+SCALEUP=outputs/scaleup
+VN=--dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test --frame-set native \
+   --max-new-tokens 8 --max-seq-tokens 60000 --max-pixels 151200 --protocol planted
+MM=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --max-seq-tokens 60000
+
+tests/test_select_frames.py
+experiments/select_frames.py gate --capture $S/readers/vnbench_N64_capture \
+    --gate-npz $SCALEUP/vnbench/qwen2.5-vl-7b/s2_gate/fits/gate_L20_fitB.npz --output $S/select/vnbench_N64_gate
+experiments/evaluate.py $VN --n-frames 64 --arm plain --two-pass --kept-from $S/select/vnbench_N64_gate/*/kept.csv \
+    --per-qtype 2 --output $S/select/vnbench_N64_G_keptfrom
+experiments/select_frames.py siglip --dataset vnbench --data-root $VNBENCH_ROOT --split test --frame-set native \
+    --protocol planted --n-frames 8 --per-qtype 1 --k evidence 4 --output $S/select/vnbench_N8_siglip
+experiments/evaluate.py $VN --n-frames 8 --arm plain --two-pass --per-qtype 1 \
+    --kept-from $S/select/vnbench_N8_siglip/*/kept_kevidence.csv --output $S/select/vnbench_N8_siglip_kevidence_read
+experiments/select_frames.py siglip --dataset mmred --data-root $MMRED_ROOT --split test --config seq_len_8 \
+    --limit 6 --k evidence 4 8 --output $S/select/mmred_seq8_siglip
+experiments/evaluate.py $MM --config seq_len_8 --arm plain --two-pass --limit 6 \
+    --kept-from $S/select/mmred_seq8_siglip/*/kept_k4.csv --output $S/select/mmred_seq8_siglip_k4_read

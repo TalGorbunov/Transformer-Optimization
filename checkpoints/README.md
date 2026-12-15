@@ -1,5 +1,20 @@
 # checkpoints/ — stable names for the live checkpoint chain
 
+> **2026-12 (restructure):** the current method trains nothing, so no checkpoint below is part of it. What it
+> reads are fitted gates (logistic probes, `.npz`, written by `experiments/gate_fit.py --save-gate`), and they are
+> cited by path, not through a symlink here:
+> `outputs/scaleup/vnbench/qwen2.5-vl-7b/s2_gate/fits/gate_L20_fit{A,B}.npz` (the two haystack folds),
+> `outputs/scaleup/mmred/qwen2.5-vl-7b/s2_gate/fits/gate_L20_seq16train.npz`, and the held-out gates of the
+> mechanism paper, `outputs/mechanism/c1/gates/<vnbench|mmred>/seed<s>/fold<f>.npz`. The plain-LoRA baseline of the
+> paper (cell B1) keeps its adapters in `outputs/mechanism/b1_lora/train_ep8/seed<s>/<run>/adapter`. Everything
+> below is the record of the carrier / LoRA era (code in `legacy/v1`, `legacy/v2`); nothing was moved.
+
+> **2026-09-21 (rewrite):** this README is the tracked record; the symlinks themselves are now
+> git-ignored (local). Paths below of the form `outputs_legacy/...` resolve through a symlink to
+> `/rg/shocher_prj/tal.gorbunov/archive/outputs/outputs_legacy/...` after the data migration, and
+> every runner/script cited as `slurm/...` or `scripts/...` now lives under `legacy/v1/`.
+> Nothing was re-pointed; every link still resolves (checked 2026-09-21).
+
 Created 2026-07-29 (phase 0 of the `serious-refactor` reorg). Every entry is a **relative
 symlink** into `outputs*/` — nothing was moved or copied. Purpose: give the checkpoints and
 caches that live runners hardcode a stable path, so reorganizing `outputs/` cannot break the

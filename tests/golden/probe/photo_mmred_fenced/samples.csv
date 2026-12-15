@@ -1,0 +1,5 @@
+qid,qtype,N,k,gold,seq_tokens,margin,pred_label,first_token_correct
+0003625,first_app,8,1,Garden,290,-0.4410,Bathroom,0
+0003634,first_app,8,1,Bathroom,290,0.2413,Bathroom,1
+0004532,who_spend,8,5,Mary,292,0.0760,Mary,1
+0004515,who_spend,8,7,Daniel,292,-0.4566,Mary,0

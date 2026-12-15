@@ -1,0 +1,76 @@
+# MECHANISM extension E2 + E1 (outputs/mechanism/STATE.md, 2026-12-11; Tal: a larger frozen reader behind the gate,
+# and the first / last selection rule). Qwen2.5-VL-7B: free generation on the rule families (E2: Or, Gr; compares with
+# the stored O / G columns), then the constrained readout on all four families (E1: the 32B's like-for-like control).
+# Kept sets: outputs/mechanism/e2_rules/kept/<family>/seq_len_<N>.csv (build_rule_kept.py in that folder):
+#   O19 / G19  oracle / fitted-gate sets, the 19 types where a gate can hide something (950 rows per N)
+#   Or         oracle + first / last rule, the 8 trigger types (400 rows per N)
+#   Gr         gate + question-index rule (7 positional types) + first / last of the gate's set (8 trigger types)
+# Rows the kept file does not name are skipped by the reader. Anchor: the 7B free-generation read of O19 / G19 is
+# the stored ladder (LADDER.md), checked on 38 rows in S0 (351684: 38/38 the stored answers).
+# Submit: sbatch/mechanism/chain.sbatch with MMRED_SPLITS="seq_len_8_test seq_len_16_test seq_len_32_test
+# seq_len_64_test seq_len_128_test".
+K=outputs/mechanism/e2_rules/kept
+MM=--dataset mmred --data-root $MMRED_ROOT --split test --arm plain --two-pass --max-seq-tokens 60000
+F=$OUT_BASE/e2_rules/q7b_free
+R=$OUT_BASE/e1_readers/q7b_constrained
+
+experiments/evaluate.py $MM --config seq_len_8 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Or/seq_len_8.csv --output $F/Or/seq_len_8
+experiments/evaluate.py $MM --config seq_len_8 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Gr/seq_len_8.csv --output $F/Gr/seq_len_8
+experiments/evaluate.py $MM --config seq_len_16 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Or/seq_len_16.csv --output $F/Or/seq_len_16
+experiments/evaluate.py $MM --config seq_len_16 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Gr/seq_len_16.csv --output $F/Gr/seq_len_16
+experiments/evaluate.py $MM --config seq_len_32 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Or/seq_len_32.csv --output $F/Or/seq_len_32
+experiments/evaluate.py $MM --config seq_len_32 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Gr/seq_len_32.csv --output $F/Gr/seq_len_32
+experiments/evaluate.py $MM --config seq_len_64 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Or/seq_len_64.csv --output $F/Or/seq_len_64
+experiments/evaluate.py $MM --config seq_len_64 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Gr/seq_len_64.csv --output $F/Gr/seq_len_64
+experiments/evaluate.py $MM --config seq_len_128 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Or/seq_len_128.csv --output $F/Or/seq_len_128
+experiments/evaluate.py $MM --config seq_len_128 --backbone qwen2.5-vl-7b \
+    --kept-from $K/Gr/seq_len_128.csv --output $F/Gr/seq_len_128
+experiments/evaluate.py $MM --config seq_len_8 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Or/seq_len_8.csv --output $R/Or/seq_len_8
+experiments/evaluate.py $MM --config seq_len_8 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Gr/seq_len_8.csv --output $R/Gr/seq_len_8
+experiments/evaluate.py $MM --config seq_len_8 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/O19/seq_len_8.csv --output $R/O19/seq_len_8
+experiments/evaluate.py $MM --config seq_len_8 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/G19/seq_len_8.csv --output $R/G19/seq_len_8
+experiments/evaluate.py $MM --config seq_len_16 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Or/seq_len_16.csv --output $R/Or/seq_len_16
+experiments/evaluate.py $MM --config seq_len_16 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Gr/seq_len_16.csv --output $R/Gr/seq_len_16
+experiments/evaluate.py $MM --config seq_len_16 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/O19/seq_len_16.csv --output $R/O19/seq_len_16
+experiments/evaluate.py $MM --config seq_len_16 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/G19/seq_len_16.csv --output $R/G19/seq_len_16
+experiments/evaluate.py $MM --config seq_len_32 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Or/seq_len_32.csv --output $R/Or/seq_len_32
+experiments/evaluate.py $MM --config seq_len_32 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Gr/seq_len_32.csv --output $R/Gr/seq_len_32
+experiments/evaluate.py $MM --config seq_len_32 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/O19/seq_len_32.csv --output $R/O19/seq_len_32
+experiments/evaluate.py $MM --config seq_len_32 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/G19/seq_len_32.csv --output $R/G19/seq_len_32
+experiments/evaluate.py $MM --config seq_len_64 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Or/seq_len_64.csv --output $R/Or/seq_len_64
+experiments/evaluate.py $MM --config seq_len_64 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Gr/seq_len_64.csv --output $R/Gr/seq_len_64
+experiments/evaluate.py $MM --config seq_len_64 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/O19/seq_len_64.csv --output $R/O19/seq_len_64
+experiments/evaluate.py $MM --config seq_len_64 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/G19/seq_len_64.csv --output $R/G19/seq_len_64
+experiments/evaluate.py $MM --config seq_len_128 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Or/seq_len_128.csv --output $R/Or/seq_len_128
+experiments/evaluate.py $MM --config seq_len_128 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/Gr/seq_len_128.csv --output $R/Gr/seq_len_128
+experiments/evaluate.py $MM --config seq_len_128 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/O19/seq_len_128.csv --output $R/O19/seq_len_128
+experiments/evaluate.py $MM --config seq_len_128 --backbone qwen2.5-vl-7b --readout constrained \
+    --kept-from $K/G19/seq_len_128.csv --output $R/G19/seq_len_128

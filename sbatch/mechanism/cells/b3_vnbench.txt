@@ -1,0 +1,14 @@
+# MECHANISM B3, VNBench planted N = 8..128, Qwen2.5-VL-32B, plain arm, 50 rows per task (450 rows per N; the
+# class-interleaved order of seed 0): does a model four times the size also fall with N? The 7B's plain rows on the
+# same qids come from its stored full runs (outputs/scaleup/vnbench/qwen2.5-vl-7b/s1_eval/native_mp151200/).
+# S0 (job 345420, A100 40 GB): about 2 / 3 / 5 / 9 / 17 s per row at N = 8 .. 128; the 22 K-token prompt fits.
+# Submit: sbatch/mechanism/chain.sbatch with --mem=64G.
+C=$OUT_BASE/b3/vnbench
+VN=--dataset vnbench --backbone qwen2.5-vl-32b --data-root $VNBENCH_ROOT --split test --frame-set native \
+   --max-pixels 151200 --protocol planted --max-new-tokens 8 --arm plain --per-qtype 50
+
+experiments/evaluate.py $VN --n-frames 8 --output $C/planted_N8
+experiments/evaluate.py $VN --n-frames 16 --output $C/planted_N16
+experiments/evaluate.py $VN --n-frames 32 --output $C/planted_N32
+experiments/evaluate.py $VN --n-frames 64 --output $C/planted_N64
+experiments/evaluate.py $VN --n-frames 128 --output $C/planted_N128

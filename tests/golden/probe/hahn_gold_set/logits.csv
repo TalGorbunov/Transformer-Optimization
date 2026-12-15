@@ -1,0 +1,9 @@
+qid,qtype,n_frames,gold,arm,flip_kind,margin_base,margin_flip,pred_base,pred_flip,dlogit
+0004671,steps_in_room,8,1,plain,evid,-0.0746,-0.2960,7,7,0.0005
+0004671,steps_in_room,8,1,plain,ctrl,-0.0746,-0.0747,7,7,0.0004
+0004671,steps_in_room,8,1,fenced,evid,-0.0658,-0.2881,7,7,0.0007
+0004671,steps_in_room,8,1,fenced,ctrl,-0.0658,-0.0663,7,7,0.0006
+0004698,steps_in_room,8,2,plain,evid,-0.2924,-0.0426,7,7,0.0003
+0004698,steps_in_room,8,2,plain,ctrl,-0.2924,-0.2927,7,7,0.0005
+0004698,steps_in_room,8,2,fenced,evid,-0.2839,-0.1647,7,7,0.0004
+0004698,steps_in_room,8,2,fenced,ctrl,-0.2839,-0.2843,7,7,0.0007

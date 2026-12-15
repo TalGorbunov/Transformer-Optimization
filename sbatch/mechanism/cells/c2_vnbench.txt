@@ -1,0 +1,16 @@
+# MECHANISM C2, VNBench planted N=$N (64 | 128), Qwen-7B, every row: the oracle kept frames read at three other
+# position layouts. With cells/c1_vnbench.txt's O (frames packed, question adjacent) this is the 2 x 2 of
+#   frames    packed | at the positions they had in the N-frame prompt
+#   question  adjacent to the frames | at the distance it had in the N-frame prompt
+# packed-far-question moves only the question; spread-adjacent-question moves only the frames; original moves both.
+# Band: the far question alone does not reproduce the plain loss (P of cells/c1_vnbench.txt).
+# Submit: sbatch/mechanism/chain.sbatch with N=64 or N=128 exported.
+C=$OUT_BASE/c2/vnbench_N$N
+READ=--dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test --frame-set native \
+   --max-pixels 151200 --protocol planted --n-frames $N --max-new-tokens 8 --max-seq-tokens 60000 --arm plain \
+   --two-pass \
+   --kept-from outputs/scaleup/vnbench/qwen2.5-vl-7b/s4_method/native_mp151200/planted_N$N/twopass_oracle/*/eval.csv
+
+experiments/evaluate.py $READ --two-pass-positions packed-far-question --output $C/packed-far-question
+experiments/evaluate.py $READ --two-pass-positions spread-adjacent-question --output $C/spread-adjacent-question
+experiments/evaluate.py $READ --two-pass-positions original --output $C/original

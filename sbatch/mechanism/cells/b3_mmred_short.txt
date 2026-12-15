@@ -1,0 +1,11 @@
+# MECHANISM B3, MMReD seq_len 8..64 test, Qwen2.5-VL-32B, plain arm, 20 rows per type (480 rows per N; the
+# class-interleaved order of seed 0). The 7B's plain rows on the same qids come from its stored full runs.
+# S0 (job 345420, A100 40 GB): about 3.5 / 5 / 8 / 15 s per row at seq 8 .. 64.
+# Submit: sbatch/mechanism/chain.sbatch with --mem=64G.
+C=$OUT_BASE/b3/mmred
+MM=--dataset mmred --backbone qwen2.5-vl-32b --data-root $MMRED_ROOT --split test --arm plain --per-qtype 20
+
+experiments/evaluate.py $MM --config seq_len_8 --output $C/seq_len_8
+experiments/evaluate.py $MM --config seq_len_16 --output $C/seq_len_16
+experiments/evaluate.py $MM --config seq_len_32 --output $C/seq_len_32
+experiments/evaluate.py $MM --config seq_len_64 --output $C/seq_len_64

@@ -1,0 +1,13 @@
+=== ATTN PHOTO arm=plain mmred/seq_len_8_test qtypes=['steps_in_room', 'char_at_frame'] layers=[0, 1, 2] samples=4 (skips: {}) ===
+  char_at_frame    k=1   L0   evid 0.0618  nonevid 0.4322  other 0.5060  (head-mean, n_rows=8)
+  char_at_frame    k=1   L1   evid 0.0616  nonevid 0.4323  other 0.5061  (head-mean, n_rows=8)
+  char_at_frame    k=1   L2   evid 0.0616  nonevid 0.4308  other 0.5076  (head-mean, n_rows=8)
+  steps_in_room    k=1   L0   evid 0.0617  nonevid 0.4318  other 0.5064  (head-mean, n_rows=4)
+  steps_in_room    k=1   L1   evid 0.0615  nonevid 0.4321  other 0.5064  (head-mean, n_rows=4)
+  steps_in_room    k=1   L2   evid 0.0615  nonevid 0.4310  other 0.5075  (head-mean, n_rows=4)
+  steps_in_room    k=5   L0   evid 0.3079  nonevid 0.1844  other 0.5078  (head-mean, n_rows=4)
+  steps_in_room    k=5   L1   evid 0.3066  nonevid 0.1852  other 0.5081  (head-mean, n_rows=4)
+  steps_in_room    k=5   L2   evid 0.3064  nonevid 0.1844  other 0.5092  (head-mean, n_rows=4)
+  headscan top: L0_h0 0.5885, L2_h3 0.4948, L0_h1 0.4844, L2_h0 0.4427, L1_h2 0.4375, L0_h2 0.4219, L1_h0 0.3490, L0_h3 0.2656
+  first-token char_at_frame    acc 0.500  median margin -0.091  n=2
+  first-token steps_in_room    acc 0.500  median margin -0.055  n=2

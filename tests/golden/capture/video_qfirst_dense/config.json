@@ -1,0 +1,28 @@
+{
+ "dataset": "vnbench",
+ "data_root": "<TMP>/vnbench",
+ "config": null,
+ "protocol": "planted",
+ "n_frames": 8,
+ "split": "test",
+ "frame_set": "native",
+ "backbone": "qwen2.5-vl-7b",
+ "model": null,
+ "max_pixels": 12544,
+ "qtypes": null,
+ "limit": 1,
+ "seed": 0,
+ "arm": "qfirst",
+ "hs_layers": [
+  2
+ ],
+ "max_seq_tokens": 60000,
+ "fast": false,
+ "chunk_tokens": 16000,
+ "output": "<TMP>/out/video_qfirst_dense",
+ "resume": null,
+ "split_name": "planted_N8_test",
+ "model_id": "Qwen/Qwen2.5-VL-7B-Instruct",
+ "git_sha": "<GIT>",
+ "git_dirty": "<GIT>"
+}

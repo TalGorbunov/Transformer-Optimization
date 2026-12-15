@@ -1,0 +1,10 @@
+=== ATTN PHOTO arm=fenced mmred/seq_len_8_test qtypes=['first_app', 'who_spend'] layers=[0, 2] samples=4 (skips: {}) ===
+  first_app        k=1   L0   evid 0.0619  nonevid 0.4338  other 0.5043  (head-mean, n_rows=8)
+  first_app        k=1   L2   evid 0.0620  nonevid 0.4341  other 0.5039  (head-mean, n_rows=8)
+  who_spend        k=5   L0   evid 0.3080  nonevid 0.1843  other 0.5077  (head-mean, n_rows=4)
+  who_spend        k=5   L2   evid 0.3080  nonevid 0.1846  other 0.5074  (head-mean, n_rows=4)
+  who_spend        k=7   L0   evid 0.4308  nonevid 0.0616  other 0.5076  (head-mean, n_rows=4)
+  who_spend        k=7   L2   evid 0.4313  nonevid 0.0619  other 0.5069  (head-mean, n_rows=4)
+  headscan top: L0_h3 0.4206, L0_h2 0.4167, L2_h1 0.4127, L2_h2 0.3770, L2_h3 0.2857, L2_h0 0.1865, L0_h0 0.1548, L0_h1 0.1190
+  first-token first_app        acc 0.500  median margin -0.100  n=2
+  first-token who_spend        acc 0.500  median margin -0.190  n=2

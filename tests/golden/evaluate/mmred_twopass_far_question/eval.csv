@@ -1,0 +1,4 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,n_read,gate_fp,gate_fn,read_fp,read_fn,tokens,tokens_per_frame,k,unit_eff
+0004671,steps_in_room,8,number,1,Peace bookstancesŘ,,0,0,,1,1,1,,,,,161,18,,
+0003625,first_app,8,room,Garden,PeaceUniversità繪埚,,0,0,,1,0,1,,,,,159,18,,
+0004515,who_spend,8,person,Daniel,PeaceZXארוח Canucks,,0,0,,7,1 2 3 4 5 6 7,7,,,,,269,18,,

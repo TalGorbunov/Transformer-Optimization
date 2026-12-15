@@ -1,0 +1,56 @@
+# MECHANISM D1 (2026-12-12), the gates: HERBench lite_v2, planted N = 16, 512 px frames, Qwen-7B.
+#   train/three_N16   the fenced scan's L20 slot states of every TSO / AC / FAM row (the tasks that fall with N)
+#   train/all_N16     the same for every task with planted rows
+#   gates/<set>/seed0 5 folds by video (experiments/gate_folds.py) and one gate per fold, fitted on the other folds'
+#                     videos (gate_fit.py --save-gate): the directory select_frames.py gate --folds-dir reads
+# gate_fit.py has --out and no --output, so the chain leaves it no marker: a resubmitted cell fits the gates again
+# (about a minute each). Submit: sbatch/mechanism/chain.sbatch; cells/d1_herbench.txt runs after this one.
+D=$OUT_BASE/d1_herbench
+HB=--dataset herbench --backbone qwen2.5-vl-7b --data-root data/herbench_v2 --split test --frame-set 512 \
+   --protocol planted --max-seq-tokens 60000
+SCAN=--arm fenced_qfirst --fast --hs-layers 20 --limit 100000
+
+experiments/gate_capture.py $HB --n-frames 16 --qtypes TSO AC FAM $SCAN --output $D/train/three_N16
+experiments/gate_capture.py $HB --n-frames 16 $SCAN --output $D/train/all_N16
+experiments/gate_folds.py --capture $D/train/three_N16 --folds 5 --seed 0 --output $D/gates/three/seed0
+experiments/gate_fit.py --runs $D/train/three_N16/2* --save-layer 20 \
+    --save-gate $D/gates/three/seed0/fold0.npz \
+    --train-groups-file $D/gates/three/seed0/fold0_train_groups.txt \
+    --out $D/gates/three/seed0/fit_fold0.json
+experiments/gate_fit.py --runs $D/train/three_N16/2* --save-layer 20 \
+    --save-gate $D/gates/three/seed0/fold1.npz \
+    --train-groups-file $D/gates/three/seed0/fold1_train_groups.txt \
+    --out $D/gates/three/seed0/fit_fold1.json
+experiments/gate_fit.py --runs $D/train/three_N16/2* --save-layer 20 \
+    --save-gate $D/gates/three/seed0/fold2.npz \
+    --train-groups-file $D/gates/three/seed0/fold2_train_groups.txt \
+    --out $D/gates/three/seed0/fit_fold2.json
+experiments/gate_fit.py --runs $D/train/three_N16/2* --save-layer 20 \
+    --save-gate $D/gates/three/seed0/fold3.npz \
+    --train-groups-file $D/gates/three/seed0/fold3_train_groups.txt \
+    --out $D/gates/three/seed0/fit_fold3.json
+experiments/gate_fit.py --runs $D/train/three_N16/2* --save-layer 20 \
+    --save-gate $D/gates/three/seed0/fold4.npz \
+    --train-groups-file $D/gates/three/seed0/fold4_train_groups.txt \
+    --out $D/gates/three/seed0/fit_fold4.json
+experiments/gate_folds.py --capture $D/train/all_N16 --folds 5 --seed 0 --output $D/gates/all/seed0
+experiments/gate_fit.py --runs $D/train/all_N16/2* --save-layer 20 \
+    --save-gate $D/gates/all/seed0/fold0.npz \
+    --train-groups-file $D/gates/all/seed0/fold0_train_groups.txt \
+    --out $D/gates/all/seed0/fit_fold0.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --save-layer 20 \
+    --save-gate $D/gates/all/seed0/fold1.npz \
+    --train-groups-file $D/gates/all/seed0/fold1_train_groups.txt \
+    --out $D/gates/all/seed0/fit_fold1.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --save-layer 20 \
+    --save-gate $D/gates/all/seed0/fold2.npz \
+    --train-groups-file $D/gates/all/seed0/fold2_train_groups.txt \
+    --out $D/gates/all/seed0/fit_fold2.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --save-layer 20 \
+    --save-gate $D/gates/all/seed0/fold3.npz \
+    --train-groups-file $D/gates/all/seed0/fold3_train_groups.txt \
+    --out $D/gates/all/seed0/fit_fold3.json
+experiments/gate_fit.py --runs $D/train/all_N16/2* --save-layer 20 \
+    --save-gate $D/gates/all/seed0/fold4.npz \
+    --train-groups-file $D/gates/all/seed0/fold4_train_groups.txt \
+    --out $D/gates/all/seed0/fit_fold4.json

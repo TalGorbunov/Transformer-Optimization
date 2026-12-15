@@ -1,0 +1,18 @@
+# MECHANISM M2, follow-up (2026-12-10): the VNBench attention photograph on InternVL3.5-8B (one tile, --res lo) at
+# ALL 36 decoder modules. The five-module photograph (m2_internvl_reslo.txt, job 347347) found a per-frame needle
+# preference e^s of 0.98-1.21 at modules 15 21 26 31 35, against the 7B's 1.94 at its layer 20. This cell asks
+# whether a module between those five holds a preference the five missed.
+#   VNBench planted, plain, N = 8..128, the same 20 rows per task (experiments/share_law_fit.py reads
+#     <root>/planted_N<N>/plain/<run>/mass.csv)
+# Reading: the largest e^s over the 36 modules, against the 7B's largest over its layers (3.18 at layer 27).
+# Submit: sbatch/mechanism/chain.sbatch.
+C=$OUT_BASE/m2/photo_reslo_layers/vnbench
+VN=--dataset vnbench --backbone internvl3.5-8b --res lo --data-root $VNBENCH_ROOT --split test --protocol planted \
+   --limit 20 --no-block-csv --arm plain \
+   --layers 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35
+
+experiments/probe_attention.py $VN --n-frames 8 --output $C/planted_N8/plain
+experiments/probe_attention.py $VN --n-frames 16 --output $C/planted_N16/plain
+experiments/probe_attention.py $VN --n-frames 32 --output $C/planted_N32/plain
+experiments/probe_attention.py $VN --n-frames 64 --output $C/planted_N64/plain
+experiments/probe_attention.py $VN --n-frames 128 --output $C/planted_N128/plain

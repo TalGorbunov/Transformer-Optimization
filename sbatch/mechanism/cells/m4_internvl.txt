@@ -1,0 +1,15 @@
+# MECHANISM M4 on the second backbone: the VNBench frame-ablation pairs of cells/m4_qwen.txt on InternVL3.5-8B
+# (256 tokens per frame; hidden states 21 26 36 = the depth fractions of the 7B's 16 20 28 of 28).
+# N = 8..64: arms plain and oracle-gated fence. N = 128 (33 K tokens): the plain arm only; a masked forward of that
+# length is not tried on a 40 GB card (probe_hahn would otherwise walk every row looking for a pair that fits).
+# Band: the influence of the ablated frame decays with N on the plain arm and is flat under the gate.
+# Submit: sbatch/mechanism/chain.sbatch.
+C=$OUT_BASE/m4/hahn/internvl3.5-8b
+V=--dataset vnbench --backbone internvl3.5-8b --data-root $VNBENCH_ROOT --split test --protocol planted \
+  --limit 20 --controls 6 --hs-layers 21 26 36
+
+experiments/probe_hahn.py $V --n-frames 8 --arms plain gated --output $C/planted_N8
+experiments/probe_hahn.py $V --n-frames 16 --arms plain gated --output $C/planted_N16
+experiments/probe_hahn.py $V --n-frames 32 --arms plain gated --output $C/planted_N32
+experiments/probe_hahn.py $V --n-frames 64 --arms plain gated --output $C/planted_N64
+experiments/probe_hahn.py $V --n-frames 128 --arms plain --output $C/planted_N128

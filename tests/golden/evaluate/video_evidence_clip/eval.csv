@@ -1,0 +1,4 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+hay02_ord_edit1,ord_edit1,12,,C,Peacepostingמשלה praising,,0,0,,,,275,,4,clip5_d1
+hay01_ret_edit1,ret_edit1,3,,A,Peaceposting招หัวข้อ,,0,0,,,,113,,1,clip5_d1
+hay02_ret_edit1,ret_edit1,3,,B,Peace民族ugenditor,,0,0,,,,113,,1,clip5_d1

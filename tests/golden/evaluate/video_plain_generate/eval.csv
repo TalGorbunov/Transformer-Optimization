@@ -1,0 +1,5 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+hay02_ord_edit1,ord_edit1,8,,C,Peaceposting招หัวข้อ,,0,0,,,,203,,,
+hay01_ret_edit1,ret_edit1,8,,A,Peacepostingמשלה praising,,0,0,,,,203,,,
+hay02_ret_edit1,ret_edit1,8,,B,Peaceposting نقاط🕹,,0,0,,,,203,,,
+hay02_cnt_edit1,cnt_edit1,8,,D,Peaceposting intercept_DUMP,D,1,1,,,,203,,,

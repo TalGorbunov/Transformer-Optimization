@@ -1,0 +1,16 @@
+=== HAHN PROBE (official rows; seq_len_8_test; qtypes=['steps_in_room']; arms=['plain', 'fenced']; hs_layers=[2]; pairs=2; too_long=0) ===
+[steps_in_room] pairs 2 skip 1 gold-hist 1:1 2:1
+[render canary] base frames pixel-identical to stored renders: 16/16
+  steps_in_room    fenced  L 2 final   median dnorm 0.0002158  (iqr 0.0001996-0.0002319, n=2)
+  steps_in_room    fenced  L 2 slot_t  median dnorm 0.001252  (iqr 0.00115-0.001355, n=2)
+  steps_in_room    plain   L 2 final   median dnorm 0.0001821  (iqr 0.0001705-0.0001937, n=2)
+  floor steps_in_room    ctrl   fenced  final   median 0.0001932 max 0.000207 n=2
+  floor steps_in_room    ctrl   fenced  slot_t  median 0.001134 max 0.001231 n=2
+  floor steps_in_room    ctrl   plain   final   median 0.0001702 max 0.0001842 n=2
+  floor steps_in_room    perm   fenced  final   median 6.115e-08 max 6.196e-08 n=2
+  floor steps_in_room    perm   fenced  slot_t  median 0 max 0 n=2
+  floor steps_in_room    replay fenced  final   median 0 max 0 n=2
+  floor steps_in_room    replay fenced  slot_t  median 0 max 0 n=2
+  floor steps_in_room    replay plain   final   median 0 max 0 n=2
+  margin steps_in_room    fenced  median base -0.175  flip-changes-pred 0.00  n=2
+  margin steps_in_room    plain   median base -0.183  flip-changes-pred 0.00  n=2

@@ -1,0 +1,8 @@
+# MECHANISM B3 rerun, MMReD seq_len_128 test, Qwen2.5-VL-32B, plain arm, --readout constrained, the 480 rows of
+# cells/b3_mmred_128.txt (see cells/b3c_mmred_short.txt). About 33 s per row on an A100 40 GB.
+# Submit: sbatch/mechanism/chain.sbatch with --mem=64G.
+C=$OUT_BASE/b3/mmred_constrained/qwen2.5-vl-32b
+MM=--dataset mmred --backbone qwen2.5-vl-32b --data-root $MMRED_ROOT --split test --arm plain --per-qtype 20 \
+   --readout constrained
+
+experiments/evaluate.py $MM --config seq_len_128 --output $C/seq_len_128

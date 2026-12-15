@@ -1,0 +1,9 @@
+qid,qtype,seq_len,atype,gold,raw,pred,correct,parse_ok,letter_margin,n_evid,kept,tokens,tokens_per_frame,k,unit_eff
+0004671,steps_in_room,1,number,1,Peace bookstancesŘ,,0,0,,,,161,,1,frame
+0003625,first_app,1,room,Garden,PeaceUniversità繪埚,,0,0,,,,159,,1,frame
+0004515,who_spend,7,person,Daniel,PeaceZXארוח Canucks,,0,0,,,,269,,7,frame
+0004694,steps_in_room,5,number,5,Peace_STREAMFacingบันท,,0,0,,,,234,,5,frame
+0004523,who_spend,5,person,John,PeaceZX Hamburg(rank,,0,0,,,,235,,5,frame
+0004718,rooms_visited,8,number,2,PeaceZXארוח Canucks,,0,0,,,,285,,8,frame
+0004724,rooms_visited,8,number,3,PeaceZX Hamburg(rank,,0,0,,,,285,,8,frame
+0003818,char_at_frame,1,room,Bathroom,PeaceUniversità繪埚,,0,0,,,,161,,1,frame

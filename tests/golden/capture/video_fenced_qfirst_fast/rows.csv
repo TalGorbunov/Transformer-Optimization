@@ -1,0 +1,7 @@
+qid,group,qtype,gold,n_frames,evidence,tokens_per_frame
+hay01_ret_edit1,hay01,ret_edit1,A,8,1,18
+hay02_ret_edit1,hay02,ret_edit1,B,8,1,18
+hay01_ord_edit1,hay01,ord_edit1,B,8,0 2 4 6,18
+hay02_ord_edit1,hay02,ord_edit1,C,8,0 2 4 6,18
+hay01_cnt_edit1,hay01,cnt_edit1,C,8,1 3,18
+hay02_cnt_edit1,hay02,cnt_edit1,D,8,1 3,18

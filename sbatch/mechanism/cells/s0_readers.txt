@@ -1,0 +1,45 @@
+# MECHANISM S0 (Qwen-7B): one tiny run per instrument of C1 and C2, on the committed code.
+#   reads     P (plain), T (--no-frames), E (--unit frame), the in-scan gated two-pass, the scan-free two-pass
+#             (--kept-from a stored oracle eval.csv) in the four position modes of C2
+#   captures  gate_capture --fast at the gate layer (the scan C1 applies its fold gates to)
+# The first command runs on a fresh model load and is repeated as the last one, after every other command has used
+# the same loaded model (run_chain.py --reuse-model): their eval.csv must be equal row for row.
+# Submit: see sbatch/mechanism/chain.sbatch (OUT_BASE=outputs/_scratch/mechanism_s0, MMRED_SPLITS="seq_len_8_test seq_len_64_test").
+S=$OUT_BASE/readers
+SCALEUP=outputs/scaleup
+VN=--dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test --frame-set native \
+   --max-new-tokens 8 --max-seq-tokens 60000
+VN64=$VN --protocol planted --n-frames 64 --max-pixels 151200
+MM=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --max-seq-tokens 60000
+VN_GATE=$SCALEUP/vnbench/qwen2.5-vl-7b/s2_gate/fits/gate_L20_fitB.npz
+VN_ORACLE=$SCALEUP/vnbench/qwen2.5-vl-7b/s4_method/native_mp151200/planted_N64/twopass_oracle/20261012_001808_faithful_fast_mp151200_twopass/eval.csv
+MM_ORACLE=$SCALEUP/mmred/qwen2.5-vl-7b/s4_method/seq_len_64_test/twopass_oracle/20261017_191415_faithful_fast_twopass/eval.csv
+
+experiments/evaluate.py $VN64 --arm plain --per-qtype 1 --output $S/vnbench_N64_P_first
+experiments/evaluate.py $VN64 --arm gated --fast --two-pass --gate-npz $VN_GATE --per-qtype 2 --output $S/vnbench_N64_G_inscan
+experiments/evaluate.py $VN --protocol planted --n-frames 16 --arm plain --no-frames --per-qtype 2 --output $S/vnbench_T
+experiments/evaluate.py $VN --unit frame --res lo --arm plain --per-qtype 2 --output $S/vnbench_E
+experiments/gate_capture.py --dataset vnbench --backbone qwen2.5-vl-7b --data-root $VNBENCH_ROOT --split test \
+    --frame-set native --max-pixels 151200 --protocol planted --n-frames 64 --arm fenced_qfirst --fast \
+    --hs-layers 20 --limit 2 --output $S/vnbench_N64_capture
+experiments/evaluate.py $VN64 --arm plain --two-pass --kept-from $VN_ORACLE --per-qtype 1 \
+    --output $S/vnbench_N64_O_packed
+experiments/evaluate.py $VN64 --arm plain --two-pass --kept-from $VN_ORACLE --per-qtype 1 \
+    --two-pass-positions original --output $S/vnbench_N64_O_original
+experiments/evaluate.py $VN64 --arm plain --two-pass --kept-from $VN_ORACLE --per-qtype 1 \
+    --two-pass-positions packed-far-question --output $S/vnbench_N64_O_packed-far-question
+experiments/evaluate.py $VN64 --arm plain --two-pass --kept-from $VN_ORACLE --per-qtype 1 \
+    --two-pass-positions spread-adjacent-question --output $S/vnbench_N64_O_spread-adjacent-question
+
+experiments/evaluate.py $MM --config seq_len_8 --arm plain --limit 12 --output $S/mmred_seq8_P
+experiments/evaluate.py $MM --config seq_len_8 --arm plain --no-frames --limit 12 --output $S/mmred_seq8_T
+experiments/evaluate.py $MM --config seq_len_8 --arm plain --unit frame --limit 12 --output $S/mmred_seq8_E
+experiments/gate_capture.py --dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test \
+    --config seq_len_64 --arm fenced_qfirst --fast --hs-layers 20 --limit 1 --output $S/mmred_seq64_capture
+experiments/evaluate.py $MM --config seq_len_64 --arm plain --two-pass --kept-from $MM_ORACLE --limit 12 \
+    --output $S/mmred_seq64_O_packed
+experiments/evaluate.py $MM --config seq_len_64 --arm plain --two-pass --kept-from $MM_ORACLE --limit 12 \
+    --two-pass-positions packed-far-question --output $S/mmred_seq64_O_packed-far-question
+
+experiments/evaluate.py $VN64 --arm gated --fast --two-pass --gate-npz $VN_GATE --per-qtype 2 --output $S/vnbench_N64_G_inscan_again
+experiments/evaluate.py $VN64 --arm plain --per-qtype 1 --output $S/vnbench_N64_P_last

@@ -1,0 +1,13 @@
+# MECHANISM M3, the single-frame flip probe on MMReD beyond its two legacy cells, Qwen-7B, seq_len 128:
+# char_at_frame (needle, legacy protocol), steps_in_room (count, legacy protocol), crowd_count and rooms_visited
+# (counts, the generic single-move flip of restructure step R11), first_at_room (generic, not a count); 30 pairs per
+# type, 12 of them with the replay / control / permutation floors; arms plain, question-first, oracle-gated fence.
+# Strict-argmax types (who_spend, where_spend) have no single-move flip and are not asked.
+# Band: the counting types' exponent matches the needle's in sign and size (anchors at L20: plain alpha 0.43-0.47,
+# question-first 0.77, gated 0.02; fitted over N by experiments/diag_fit.py alpha on outputs/mechanism/m3/hahn/*/*).
+# Submit: sbatch/mechanism/chain.sbatch on -p h200-shared with --mem=96G (the gated arm's [S, S] mask at 41.9 K tokens).
+C=$OUT_BASE/m3/hahn
+H=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --limit 30 --controls 12 \
+  --qtypes char_at_frame steps_in_room crowd_count rooms_visited first_at_room --arms plain qfirst gated
+
+experiments/probe_hahn.py $H --config seq_len_128 --output $C/seq_len_128

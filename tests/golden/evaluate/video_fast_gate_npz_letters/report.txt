@@ -1,0 +1,9 @@
+FAITHFUL dataset=vnbench split=planted_N8_test regime=full res=default frames=native max_pixels=default path=fast tokens_mean=134 backbone=qwen2.5-vl-7b layout=question-first fence=True gate=model read=one-pass readout=letters n=6 parse_fail=0 (0.000) gold_mismatch=0 gate_skip=0 layout_skip=0 too_long=0 no_evidence=0
+OVERALL acc 1/6 = 0.167  [0.000, 0.500]
+  cnt_edit1: 0/2 = 0.000
+  ord_edit1: 0/2 = 0.000
+  ret_edit1: 1/2 = 0.500
+  gate: exact set 0/6 = 0.000, mean fp 3.17, mean fn 1.33, kept 4.17 blocks
+  coverage(>=1 evidence frame): n=6 acc=1.000
+  mean_k_evidence: n=6 acc=2.333
+  letter_prior_baseline: n=6 acc=0.333

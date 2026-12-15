@@ -1,0 +1,28 @@
+# MECHANISM C1, MMReD seq_len_$N test (8 | 64), Qwen-7B, all 1,200 rows: the P, O and G rows of the decomposition.
+#   P        the plain read of all N frames
+#   O        the two-pass read of the oracle kept sets (the stored oracle run's `kept` column)
+#   capture  the fenced scan's L20 slot states of every row (one scan serves every gate)
+#   G_seed*  the two-pass read behind a gate fitted on a random 4/5 of the seq_len_16 TRAIN questions, three seeds
+#            (outputs/mechanism/c1/gates/mmred/seed<s>/fold0.npz, sbatch/mechanism/c1_gates.sbatch)
+#   G_stored the stored gate gate_L20_seq16train (all 1,200 training questions) through the same route
+#            (anchor: 0.562 at seq 8)
+# T and E: cells/c1_te.txt. Submit: sbatch/mechanism/chain.sbatch with N=8 or N=64 and MMRED_SPLITS=seq_len_<N>_test.
+C=$OUT_BASE/c1/mmred_seq$N
+GATES=$OUT_BASE/c1/gates/mmred
+SCALEUP=outputs/scaleup/mmred/qwen2.5-vl-7b
+MM=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --config seq_len_$N
+READ=$MM --max-seq-tokens 60000 --arm plain
+
+experiments/evaluate.py $READ --output $C/P
+experiments/evaluate.py $READ --two-pass \
+    --kept-from $SCALEUP/s4_method/seq_len_${N}_test/twopass_oracle/*/eval.csv --output $C/O
+experiments/gate_capture.py $MM --arm fenced_qfirst --fast --hs-layers 20 --limit 100000 --output $C/capture
+experiments/select_frames.py gate --capture $C/capture \
+    --gate-npz $SCALEUP/s2_gate/fits/gate_L20_seq16train.npz --output $C/select/stored
+experiments/select_frames.py gate --capture $C/capture --gate-npz $GATES/seed0/fold0.npz --output $C/select/seed0
+experiments/select_frames.py gate --capture $C/capture --gate-npz $GATES/seed1/fold0.npz --output $C/select/seed1
+experiments/select_frames.py gate --capture $C/capture --gate-npz $GATES/seed2/fold0.npz --output $C/select/seed2
+experiments/evaluate.py $READ --two-pass --kept-from $C/select/stored/*/kept.csv --output $C/G_stored
+experiments/evaluate.py $READ --two-pass --kept-from $C/select/seed0/*/kept.csv --output $C/G_seed0
+experiments/evaluate.py $READ --two-pass --kept-from $C/select/seed1/*/kept.csv --output $C/G_seed1
+experiments/evaluate.py $READ --two-pass --kept-from $C/select/seed2/*/kept.csv --output $C/G_seed2

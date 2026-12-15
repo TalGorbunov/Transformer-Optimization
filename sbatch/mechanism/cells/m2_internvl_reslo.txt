@@ -1,0 +1,22 @@
+# MECHANISM M2, VNBench half, rerun (2026-12-09): the attention photograph on InternVL3.5-8B in its one-tile mode
+# (--res lo: 256 tokens per frame, the mode of every stored InternVL evaluation). The first run (job 346248,
+# m2_internvl.txt) had no --res flag to pass: the processor tiled every frame (772 to 3,340 tokens), most rows of
+# N >= 32 went over --max-seq-tokens, and its VNBench cells are not a valid reading. Its MMReD cells were one tile
+# per frame already (square 512 px frames) and stand.
+#   VNBench planted, plain, N = 8..128, 20 rows per task (the share-law cells; experiments/share_law_fit.py reads
+#     <root>/planted_N<N>/<arm>/<run>/mass.csv)
+#   VNBench planted, gated, N = 16 and 64 (the fence's filler mass; N = 128 is 33 K tokens under a mask: left out)
+# Modules 15 21 26 31 35 = the depth fractions of the 7B's 12 16 20 24 27 of 28.
+# Band: the needle share falls with N; the per-frame preference e^s is near the 7B's 1.94.
+# Submit: sbatch/mechanism/chain.sbatch.
+C=$OUT_BASE/m2/photo_reslo/vnbench
+VN=--dataset vnbench --backbone internvl3.5-8b --res lo --data-root $VNBENCH_ROOT --split test --protocol planted \
+   --limit 20 --no-block-csv --layers 15 21 26 31 35
+
+experiments/probe_attention.py $VN --n-frames 8 --arm plain --output $C/planted_N8/plain
+experiments/probe_attention.py $VN --n-frames 16 --arm plain --output $C/planted_N16/plain
+experiments/probe_attention.py $VN --n-frames 32 --arm plain --output $C/planted_N32/plain
+experiments/probe_attention.py $VN --n-frames 64 --arm plain --output $C/planted_N64/plain
+experiments/probe_attention.py $VN --n-frames 128 --arm plain --output $C/planted_N128/plain
+experiments/probe_attention.py $VN --n-frames 16 --arm gated --output $C/planted_N16/gated
+experiments/probe_attention.py $VN --n-frames 64 --arm gated --output $C/planted_N64/gated

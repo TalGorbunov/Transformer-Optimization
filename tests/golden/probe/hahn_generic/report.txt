@@ -1,0 +1,53 @@
+=== HAHN PROBE (official rows; seq_len_8_test; qtypes=['first_app', 'who_spend', 'rooms_visited']; arms=['plain', 'qfirst', 'fenced', 'gated']; hs_layers=[2]; pairs=2; too_long=0) ===
+[first_app] pairs 1 skip 0 gold-hist Garden:1
+[who_spend] pairs 0 skip 4 gold-hist 
+[rooms_visited] pairs 1 skip 0 gold-hist 3:1
+[render canary] base frames pixel-identical to stored renders: 0/16
+  first_app        fenced  L 2 final   median dnorm 0.0003415  (iqr 0.0003415-0.0003415, n=1)
+  first_app        fenced  L 2 slot_t  median dnorm 0.001999  (iqr 0.001999-0.001999, n=1)
+  first_app        gated   L 2 final   median dnorm 0.002  (iqr 0.002-0.002, n=1)
+  first_app        gated   L 2 slot_t  median dnorm 0.001999  (iqr 0.001999-0.001999, n=1)
+  first_app        plain   L 2 final   median dnorm 0.0004789  (iqr 0.0004789-0.0004789, n=1)
+  first_app        qfirst  L 2 final   median dnorm 0.0004784  (iqr 0.0004784-0.0004784, n=1)
+  rooms_visited    fenced  L 2 final   median dnorm 0.0001661  (iqr 0.0001661-0.0001661, n=1)
+  rooms_visited    fenced  L 2 slot_t  median dnorm 0.0009752  (iqr 0.0009752-0.0009752, n=1)
+  rooms_visited    gated   L 2 final   median dnorm 0.0001661  (iqr 0.0001661-0.0001661, n=1)
+  rooms_visited    gated   L 2 slot_t  median dnorm 0.0009752  (iqr 0.0009752-0.0009752, n=1)
+  rooms_visited    plain   L 2 final   median dnorm 0.0001378  (iqr 0.0001378-0.0001378, n=1)
+  rooms_visited    qfirst  L 2 final   median dnorm 0.0001388  (iqr 0.0001388-0.0001388, n=1)
+  floor first_app        ctrl   fenced  final   median 0.0001531 max 0.0001531 n=1
+  floor first_app        ctrl   fenced  slot_t  median 0.0008881 max 0.0008881 n=1
+  floor first_app        ctrl   gated   final   median 0.000912 max 0.000912 n=1
+  floor first_app        ctrl   gated   slot_t  median 0.0008881 max 0.0008881 n=1
+  floor first_app        ctrl   plain   final   median 0.0002722 max 0.0002722 n=1
+  floor first_app        ctrl   qfirst  final   median 0.0002702 max 0.0002702 n=1
+  floor first_app        perm   fenced  final   median 4.224e-08 max 4.224e-08 n=1
+  floor first_app        perm   fenced  slot_t  median 0 max 0 n=1
+  floor first_app        replay fenced  final   median 0 max 0 n=1
+  floor first_app        replay fenced  slot_t  median 0 max 0 n=1
+  floor first_app        replay gated   final   median 0 max 0 n=1
+  floor first_app        replay gated   slot_t  median 0 max 0 n=1
+  floor first_app        replay plain   final   median 0 max 0 n=1
+  floor first_app        replay qfirst  final   median 0 max 0 n=1
+  floor rooms_visited    ctrl   fenced  final   median 0.0002012 max 0.0002012 n=1
+  floor rooms_visited    ctrl   fenced  slot_t  median 0.001217 max 0.001217 n=1
+  floor rooms_visited    ctrl   gated   final   median 0.0002012 max 0.0002012 n=1
+  floor rooms_visited    ctrl   gated   slot_t  median 0.001217 max 0.001217 n=1
+  floor rooms_visited    ctrl   plain   final   median 0.0001763 max 0.0001763 n=1
+  floor rooms_visited    ctrl   qfirst  final   median 0.000177 max 0.000177 n=1
+  floor rooms_visited    perm   fenced  final   median 6.2e-08 max 6.2e-08 n=1
+  floor rooms_visited    perm   fenced  slot_t  median 0 max 0 n=1
+  floor rooms_visited    replay fenced  final   median 0 max 0 n=1
+  floor rooms_visited    replay fenced  slot_t  median 0 max 0 n=1
+  floor rooms_visited    replay gated   final   median 0 max 0 n=1
+  floor rooms_visited    replay gated   slot_t  median 0 max 0 n=1
+  floor rooms_visited    replay plain   final   median 0 max 0 n=1
+  floor rooms_visited    replay qfirst  final   median 0 max 0 n=1
+  margin first_app        fenced  median base -0.167  flip-changes-pred 0.00  n=1
+  margin first_app        gated   median base -0.214  flip-changes-pred 0.00  n=1
+  margin first_app        plain   median base -0.035  flip-changes-pred 0.00  n=1
+  margin first_app        qfirst  median base -0.041  flip-changes-pred 0.00  n=1
+  margin rooms_visited    fenced  median base -0.164  flip-changes-pred 0.00  n=1
+  margin rooms_visited    gated   median base -0.164  flip-changes-pred 0.00  n=1
+  margin rooms_visited    plain   median base -0.044  flip-changes-pred 0.00  n=1
+  margin rooms_visited    qfirst  median base -0.047  flip-changes-pred 0.00  n=1

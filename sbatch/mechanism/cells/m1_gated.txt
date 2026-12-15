@@ -1,0 +1,84 @@
+# MECHANISM M1, MMReD x Qwen-7B, the attention photograph on six question types, arm gated, N = 8, 16, 32, 64:
+# char_at_frame (one asked frame), first_at_room (trigger frames), steps_in_room (a count over its own
+# evidence frames), crowd_count (a count over a room condition), rooms_visited and who_spend (every frame / every
+# occupied frame); 20 rows per type and N.
+# One run per (type, N) so that experiments/share_law_fit.py fits each type by itself: it reads
+# <photo root>/planted_N<N>/<arm>/<run>/mass.csv, hence the `planted_N<N>` directory name on MMReD too.
+# Band: every type follows the k/N share form (plain: the evidence share falls with N; gated: filler mass 0).
+# Masked forwards; N = 128 is cells/m1_gated_N128.txt (the 41.9 K-token mask needs the H200).
+# Submit: sbatch/mechanism/chain.sbatch with MMRED_SPLITS unset (frames are read from /rg).
+C=$OUT_BASE/m1/photo
+PHOTO=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --arm gated --limit 20 \
+      --layers 12 16 20 24 27
+
+experiments/probe_attention.py $PHOTO --config seq_len_8 --qtypes char_at_frame \
+    --output $C/char_at_frame/planted_N8/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_8 --qtypes first_at_room \
+    --output $C/first_at_room/planted_N8/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_8 --qtypes steps_in_room \
+    --output $C/steps_in_room/planted_N8/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_8 --qtypes crowd_count \
+    --output $C/crowd_count/planted_N8/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_8 --qtypes rooms_visited \
+    --output $C/rooms_visited/planted_N8/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_8 --qtypes who_spend \
+    --output $C/who_spend/planted_N8/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_16 --qtypes char_at_frame \
+    --output $C/char_at_frame/planted_N16/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_16 --qtypes first_at_room \
+    --output $C/first_at_room/planted_N16/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_16 --qtypes steps_in_room \
+    --output $C/steps_in_room/planted_N16/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_16 --qtypes crowd_count \
+    --output $C/crowd_count/planted_N16/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_16 --qtypes rooms_visited \
+    --output $C/rooms_visited/planted_N16/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_16 --qtypes who_spend \
+    --output $C/who_spend/planted_N16/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_32 --qtypes char_at_frame \
+    --output $C/char_at_frame/planted_N32/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_32 --qtypes first_at_room \
+    --output $C/first_at_room/planted_N32/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_32 --qtypes steps_in_room \
+    --output $C/steps_in_room/planted_N32/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_32 --qtypes crowd_count \
+    --output $C/crowd_count/planted_N32/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_32 --qtypes rooms_visited \
+    --output $C/rooms_visited/planted_N32/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_32 --qtypes who_spend \
+    --output $C/who_spend/planted_N32/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_64 --qtypes char_at_frame \
+    --output $C/char_at_frame/planted_N64/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_64 --qtypes first_at_room \
+    --output $C/first_at_room/planted_N64/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_64 --qtypes steps_in_room \
+    --output $C/steps_in_room/planted_N64/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_64 --qtypes crowd_count \
+    --output $C/crowd_count/planted_N64/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_64 --qtypes rooms_visited \
+    --output $C/rooms_visited/planted_N64/gated
+
+experiments/probe_attention.py $PHOTO --config seq_len_64 --qtypes who_spend \
+    --output $C/who_spend/planted_N64/gated

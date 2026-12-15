@@ -1,0 +1,32 @@
+{
+ "arm": "fenced_qfirst",
+ "layout": "question-first",
+ "fenced": true,
+ "dataset": "vnbench",
+ "backbone": "qwen2.5-vl-7b",
+ "split_name": "planted_N8_test",
+ "config": null,
+ "protocol": "planted",
+ "n_frames": 8,
+ "split": "test",
+ "hs_layers": [
+  2
+ ],
+ "frame_set": "native",
+ "max_pixels": 0,
+ "path": "fast",
+ "frames": 48,
+ "pos_rate": 0.2916666666666667,
+ "load_skipped": 0,
+ "rows_ret_insert1": 0,
+ "rows_ret_insert2": 0,
+ "tokens_per_frame": 18,
+ "rows": 6,
+ "rows_ret_edit1": 2,
+ "rows_ord_insert1": 0,
+ "rows_ord_insert2": 0,
+ "rows_ord_edit1": 2,
+ "rows_cnt_insert1": 0,
+ "rows_cnt_edit1": 2,
+ "rows_cnt_edit2": 0
+}

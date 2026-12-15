@@ -1,0 +1,14 @@
+# MECHANISM S0 for the probes' --res flag (2026-12-09): InternVL3.5 in its one-tile mode (256 tokens per frame),
+# one tiny run per probe. Green = samples.csv shows about 260 tokens per frame (2.1 K tokens at N = 8, not the
+# 6 K to 27 K of the processor's dynamic tiling), the gated photograph's filler mass is 0, the flip probe measures
+# a pair on every task.
+# Submit: sbatch/mechanism/chain.sbatch with OUT_BASE=outputs/_scratch/mechanism_s0.
+S=$OUT_BASE/res
+VNI=--dataset vnbench --backbone internvl3.5-8b --res lo --data-root $VNBENCH_ROOT --split test --protocol planted \
+    --n-frames 8
+DEEP=--layers 15 21 26 31 35
+
+experiments/probe_attention.py $VNI --arm plain --limit 1 $DEEP --output $S/m2_vnbench_plain
+experiments/probe_attention.py $VNI --arm gated --limit 1 $DEEP --output $S/m2_vnbench_gated
+experiments/probe_hahn.py $VNI --limit 1 --controls 1 --arms plain gated --hs-layers 21 26 36 \
+    --output $S/m4_internvl

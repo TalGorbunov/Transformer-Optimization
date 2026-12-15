@@ -1,0 +1,10 @@
+group,n,correct,acc,ci_lo,ci_hi
+all,5,0,0.0000,0.0000,0.0000
+first_app,1,0,0.0000,0.0000,0.0000
+steps_in_room,2,0,0.0000,0.0000,0.0000
+who_spend,2,0,0.0000,0.0000,0.0000
+atype_number,2,0,0.0000,,
+atype_person,2,0,0.0000,,
+atype_room,1,0,0.0000,,
+numeric<=16,2,,0.0000,,
+numeric>16,0,,,,

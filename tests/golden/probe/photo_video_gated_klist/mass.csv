@@ -1,0 +1,9 @@
+qid,qtype,N,k,layer,head,evid_mass,nonevid_mass,other_mass
+hay01_ret_edit1,ret_edit1,8,1,2,0,0.234494,0.000000,0.765506
+hay01_ret_edit1,ret_edit1,8,1,2,1,0.228327,0.000000,0.771673
+hay01_ret_edit1,ret_edit1,8,1,2,2,0.232675,0.000000,0.767325
+hay01_ret_edit1,ret_edit1,8,1,2,3,0.233305,0.000000,0.766695
+hay01_cnt_edit1,cnt_edit1,8,2,2,0,0.379188,0.000000,0.620812
+hay01_cnt_edit1,cnt_edit1,8,2,2,1,0.377832,0.000000,0.622168
+hay01_cnt_edit1,cnt_edit1,8,2,2,2,0.378148,0.000000,0.621852
+hay01_cnt_edit1,cnt_edit1,8,2,2,3,0.377883,0.000000,0.622117

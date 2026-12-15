@@ -1,0 +1,13 @@
+# MECHANISM B3 rerun, the like-for-like control: Qwen2.5-VL-7B on the same 480 rows per N (20 per type, seed 0),
+# plain arm, --readout constrained. The 7B follows the answer format unaided, so this row should sit on its
+# free-generation accuracy on the same qids (the stored full-split plain runs); a gap would be the readout's doing.
+# Submit: sbatch/mechanism/chain.sbatch.
+C=$OUT_BASE/b3/mmred_constrained/qwen2.5-vl-7b
+MM=--dataset mmred --backbone qwen2.5-vl-7b --data-root $MMRED_ROOT --split test --arm plain --per-qtype 20 \
+   --readout constrained
+
+experiments/evaluate.py $MM --config seq_len_8 --output $C/seq_len_8
+experiments/evaluate.py $MM --config seq_len_16 --output $C/seq_len_16
+experiments/evaluate.py $MM --config seq_len_32 --output $C/seq_len_32
+experiments/evaluate.py $MM --config seq_len_64 --output $C/seq_len_64
+experiments/evaluate.py $MM --config seq_len_128 --output $C/seq_len_128

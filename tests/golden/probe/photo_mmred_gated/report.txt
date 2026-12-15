@@ -1,0 +1,5 @@
+=== ATTN PHOTO arm=gated mmred/seq_len_8_test qtypes=['steps_in_room'] layers=[1] samples=2 (skips: {}) ===
+  steps_in_room    k=1   L1   evid 0.1084  nonevid 0.0000  other 0.8916  (head-mean, n_rows=4)
+  steps_in_room    k=5   L1   evid 0.3766  nonevid 0.0000  other 0.6234  (head-mean, n_rows=4)
+  headscan top: L1_h0 1.0000, L1_h1 1.0000, L1_h2 1.0000, L1_h3 1.0000
+  first-token steps_in_room    acc 0.500  median margin -0.072  n=2

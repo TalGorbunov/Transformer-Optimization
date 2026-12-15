@@ -1,0 +1,5 @@
+qid,qtype,N,k,gold,seq_tokens,margin,pred_label,first_token_correct
+0004694,steps_in_room,8,5,5,293,-0.1894,1,0
+0004671,steps_in_room,8,1,1,292,0.0792,1,1
+0003841,char_at_frame,8,1,Garden,292,-0.3747,Bathroom,0
+0003818,char_at_frame,8,1,Bathroom,292,0.1928,Bathroom,1
