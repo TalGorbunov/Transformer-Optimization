@@ -2110,3 +2110,54 @@ instrument; what does not fix it and what remains).
   moves the answer by one. The gate-set rows and the non-counting types are the informative ones.
 - The 4-epoch run 358042 stays queued (pending, Priority). E1 re-reads: 358021 / 358022 running on n321, 358023
   pending.
+
+## 2026-12-15 11:21 — E1 re-reads with the 8-epoch adapters: seeds 0 / 1 done, seed 2 timed out one cell short; E3 trainer running
+
+- **358021 `e1_lora8_s0`: COMPLETED, 06:54:08, n321, exit 0, 20 / 20 cells, cells failed 0.**
+- **358022 `e1_lora8_s1`: COMPLETED, 07:27:37, n321, exit 0, 20 / 20 cells, cells failed 0.**
+- **358023 `e1_lora8_s2`: TIMEOUT at 10:00:27 on n308 (A100, slower: the O19 N = 128 cell took 89 min against 60-67 min
+  on the L40S), 19 / 20 cells.** Missing: `G19 / seq_len_128_test` (started 10:21, killed 11:09; its unfinished dir
+  `20261215_102121_faithful_twopass_kept-from` holds only config.json and is left as it is; readers of the tree take
+  the newest dir with report.txt). Not a smoke and not a "changes the claim" cell: resubmitted for that one cell.
+- **Resubmission (before):** `sbatch -p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317 --qos=12h_4g
+  --time=03:00:00 --job-name=e1_lora8_s2b --export=ALL,ADAPTER=<8-epoch adapter of seed 2>,SEED=2,FAMILIES=G19,
+  NLIST=128,OUTPUT_ROOT=outputs/mechanism/e1_readers/lora_8ep/seed2 sbatch/mechanism/e1_lora_reread.sbatch` (no comma
+  inside a value). Preflight: 12h_4g FREE 3; every GPU busy at 11:20. Dry-run read: `python -u
+  legacy/v2/experiments/evaluate.py --dataset mmred --config seq_len_128 --split test --adapter
+  outputs/mechanism/b1_lora/train_ep8/seed2/20261210_112709_paper_nofence_none/adapter --arm plain --two-pass
+  --kept-from outputs/mechanism/e2_rules/kept/G19/seq_len_128.csv --output
+  outputs/mechanism/e1_readers/lora_8ep/seed2/G19/seq_len_128_test`. Expected about 1.5 GPU-hours.
+- **358042 `e3_train_s0`: RUNNING on n311 (A100) since 2026-12-15 01:20; `verify_submit.sh` PASS** (train_packed.py,
+  `--no-fence --layout paper --gate none`, `--epochs 4`, `--limit 2400`, `--val-limit 600`, the output root). Run dir
+  `outputs/mechanism/e3_packed_lora/train_ep4/seed0/20261215_012221_paper_nofence_none`. So far: epoch 0 train_loss
+  0.045, val_acc 0.860 (600 rows, evidence-only inputs), adapter saved; epoch 1 train_loss 0.033, val_acc 0.865,
+  adapter saved; skips 0. One epoch = 13,849 s (3.85 h), so the four epochs end about 16:45, inside the 24 h wall.
+  For scale only (different inputs): the every-frame trainer of B1 seed 0 had val_acc 0.700 / 0.750 at the same epochs.
+
+## 2026-12-15 11:22 — 358481 submitted; E1 tables with the 8-epoch adapters (provisional: one cell has two seeds)
+
+- **Job 358481** `e1_lora8_s2b` (12h_4g, 03:00:00): the missing `G19 / seq_len_128_test` cell of seed 2. Pending
+  (Priority); a background waiter verifies the command line when it starts. Verdict: pending.
+- **Tables:** `outputs/mechanism/e1_readers/e_tables_8ep.py` (prototype; imports the helpers of e_tables.py, so the
+  same newest-finished-run rule) -> `outputs/mechanism/e1_readers/E1_8EP_TABLES.md`. Anchor: its `LoRA 3 ep` rows
+  equal E1_E2_TABLES.md (positional 0.924 -> 0.933, trigger 0.890 -> 0.803). Every gate-set cell at N = 128 is the
+  mean of seeds 0 and 1 until 358481 lands.
+- **Reading (mean of per-type accuracies, N = 8 -> 128):**
+
+  | group | 8 ep, every frame | 8 ep, oracle sets | 8 ep, gate sets | frozen, oracle sets |
+  |---|---|---|---|---|
+  | positional (7) | 0.932 -> 0.635 | 0.964 -> 0.953 | 0.833 -> 0.830 | 0.826 -> 0.820 |
+  | trigger (8) | 0.897 -> 0.547 | 0.921 -> 0.888 (+ first / last rule 0.963 -> 1.000) | 0.826 -> 0.773 | 0.782 -> 0.465 |
+  | other gateable (4) | 0.862 -> 0.292 | 0.753 -> 0.312 | 0.700 -> 0.297 | 0.465 -> 0.165 |
+  | all gateable (19) | 0.903 -> 0.526 | 0.901 -> 0.791 | 0.802 -> 0.694 | 0.732 -> 0.533 |
+
+- **Verdict (same as with the 3-epoch adapters, no claim changes):** the longer-trained reader still loses
+  0.30-0.35 from N = 8 to 128 when it reads every frame, and is flat behind a selected set on the positional types
+  (0.964 -> 0.953). Training raises the level, selection removes the slope. The four counting-heavy types fall the
+  same way with or without selection (0.753 -> 0.312 behind oracle sets), so that fall is not dilution by distractors.
+- **Two things that cut the other way:** (1) at N = 8 the tuned reader on every frame (0.903) beats the same reader
+  behind the fitted gate (0.802); the gate wins from N = 32 on (0.751 vs 0.672) and by 0.17 at N = 128. The gap to
+  oracle sets is about 0.10 at every N: that is the gate's own cost. (2) by gold count behind oracle sets,
+  `steps_in_room` at count 3 is 1 / 42 (3 ep: 1 / 42) and at count 0 (empty set, text only) only 48 / 180;
+  `crowd_count` at count 3 rises to 28 / 63 (3 ep: 10 / 63). A reader trained on every frame was never shown an
+  evidence-only prompt; the packed-trained reader of E3 is the matched case (with the block-counting caveat above).
