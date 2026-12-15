@@ -2178,3 +2178,15 @@ instrument; what does not fix it and what remains).
   under the gate). Limits: first-token answer of the fenced gated read, 10-30 pairs per cell, counting types only;
   the comparison and ordering types were never flipped.
 - 358042 (E3 trainer) running, 358481 (seed-2 cell) pending.
+
+## 2026-12-15 16:00 — draft brief for a multi-frame reasoning campaign written (not authorised, nothing submitted)
+
+- Tal asked for the plan. Draft: `outputs/multiframe/CAMPAIGN_BRIEF.md` (uncommitted until his OK). Classes A-D by
+  how many frames the answer depends on; 8 claims; cells S1-S3 (stored runs) and L1-L4 (about 30 GPU-h; L1 = an
+  evidence ladder through `--kept-from` with golds recomputed for sub-videos).
+- Checked for it (CPU, login node, no model): `core.mmred.recompute_answer` reproduces the published answer on
+  50 / 50 rows of all 24 types at seq 16 and 32 test; no two test rows share a video; multi-evidence rows per type at
+  seq 16: 24-50 of 50.
+- Correction of what I told Tal earlier today: the flip probe does NOT cover the comparison types (a strict-argmax
+  type has no one-move pair, `core/data/mmred_flips.py`); they go through the ladder.
+- 358042 (E3 trainer) running, 358481 (seed-2 cell) pending.
