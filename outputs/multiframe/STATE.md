@@ -211,3 +211,22 @@
   outputs/mechanism/b1_lora/train_ep8/seed0/20261210_150955_paper_nofence_none/adapter SEED=0 FAMILIES=same NLIST=16
   KEPT_ROOT=<smoke kept> OUTPUT_ROOT=outputs/_scratch/multiframe_r1/runs/lora_8ep_seed0`; n322). Both started at
   once. The adapter is the one job 358021 read. Verdict: running.
+
+## 2026-12-15 21:04 — R1 smokes GREEN (358787, 358788); full runs: before
+
+- **358787 `r1_smoke_7b`: COMPLETED, 00:06:35, n305, exit 0, CHAIN PASSED 6 / 6.** Six runs under
+  `outputs/_scratch/multiframe_r1/runs/q7b_free/<family>/seq_len_<N>/`, 7-12 rows each, parse_fail 0, gold_mismatch 0.
+- **358788 `r1_smoke_lora`: COMPLETED, 00:04:39, n322, exit 0, cells failed 0.** `outputs/_scratch/multiframe_r1/runs/
+  lora_8ep_seed0/same/seq_len_16_test/20261215_205622_faithful_twopass_kept-from/`, 8 rows, parse_fail 0.
+- Smoke accuracies are on 7-12 rows and are NOT results.
+- **Full runs, to submit now** (dry-run read first): frozen 7B = the chain over `sbatch/multiframe/cells/r1_ratio.txt`
+  with `KEPT_ROOT=outputs/multiframe/ratio/kept OUT_BASE=outputs/multiframe/ratio/runs` on `debug` (Tal's OK),
+  `--time=01:30:00`; 8-epoch LoRA seed 0 = `e1_lora_reread.sbatch` with `FAMILIES="same low high" NLIST="16 32"
+  OUTPUT_ROOT=outputs/multiframe/ratio/runs/lora_8ep_seed0` on `2h_2g` (3 free slots), `--time=01:30:00`.
+  1,010 reads per reader. Pass: 6 finished runs per reader, parse_fail 0. Bands: full set against `same` within
+  0.05 (tuned reader, seq 16); `high` above `low` by at least 0.15. Changes the claim if: `same` falls below
+  the full set by as much as `low` does, or `low` = `high`.
+- **Submitted 2026-12-15 21:05:** **358795** `r1_ratio_7b` (`-p debug --qos=debug --nodes=1 --time=01:30:00`, chain, n305) and
+  **358796** `r1_ratio_lora` (`-p a100-public,l40s-public --qos=2h_2g --nodes=1 --time=01:30:00`, n313); both started
+  at once. Run dirs `outputs/multiframe/ratio/runs/{q7b_free/<family>/seq_len_<N>,lora_8ep_seed0/<family>/
+  seq_len_<N>_test}/`. Table script written: `outputs/multiframe/ratio/ratio_table.py` (prototype). Verdict: running.
