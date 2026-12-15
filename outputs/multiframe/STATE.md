@@ -187,3 +187,27 @@
   `sbatch/multiframe/cells/r1_ratio.txt` for the unchanged chain runner (frozen 7B); the 8-epoch LoRA (seed 0)
   through the unchanged `sbatch/mechanism/e1_lora_reread.sbatch` with `KEPT_ROOT` / `FAMILIES="same low high"`.
   Smoke on `debug`, then two jobs, under 2 GPU-h. Waiting for Tal's OK.
+
+## 2026-12-15 20:55 — R1: Tal's OK ("if its really under 2 gpu hours we can even launch it on the debug partition"); files written, smokes: before
+
+- Tal also said he did not understand the experiment: to be explained again in chat with a worked example.
+- **Written (none committed; code waits for Tal's review):** `outputs/multiframe/ratio/build_ratio_kept.py`
+  (prototype), `sbatch/multiframe/cells/r1_ratio.txt` (six `evaluate.py --two-pass --arm plain --kept-from` lines for
+  the unchanged chain runner; needs `KEPT_ROOT`).
+- **Kept files built (CPU, seed 0, 1,500 draws):** `outputs/multiframe/ratio/kept/{same,low,high}/seq_len_{16,32}.csv`.
+  seq 16: same 102 rows (lead share 0.302, full set 0.301), low / high 183 rows (0.163 / 0.621; full 0.246); seq 32:
+  same 124 (0.195 / 0.195), low / high 209 (0.101 / 0.537; full 0.173). Every sub-video's answer recomputed with
+  `core.mmred.recompute_answer` equals the published answer (the script exits otherwise). 1,010 reads per reader.
+- **Smokes (2 usable questions per type, kept under `outputs/_scratch/multiframe_r1/kept`):** frozen 7B through the
+  chain on `debug` (`--time=00:45:00`), dry-run read: six commands `python -u experiments/evaluate.py --dataset mmred
+  --split test --arm plain --two-pass --max-seq-tokens 60000 --config seq_len_<N> --backbone qwen2.5-vl-7b --kept-from
+  <kept>/<family>/seq_len_<N>.csv --output outputs/_scratch/multiframe_r1/runs/q7b_free/<family>/seq_len_<N>`; the
+  8-epoch LoRA (seed 0) through `sbatch/mechanism/e1_lora_reread.sbatch` on `2h_2g` (`--time=00:45:00`,
+  `FAMILIES=same NLIST=16`). Pass: every run finishes, parse_fail 0, `correct` filled.
+- **Submitted 2026-12-15 20:56:** **358787** `r1_smoke_7b` (`sbatch -p debug --qos=debug --nodes=1 --time=00:45:00 --export=ALL
+  sbatch/mechanism/chain.sbatch`, env `COMMANDS=sbatch/multiframe/cells/r1_ratio.txt KEPT_ROOT=outputs/_scratch/
+  multiframe_r1/kept OUT_BASE=outputs/_scratch/multiframe_r1/runs MMRED_SPLITS="seq_len_16_test seq_len_32_test"`;
+  n305) and **358788** `r1_smoke_lora` (`-p a100-public,l40s-public --qos=2h_2g --time=00:45:00`, env `ADAPTER=
+  outputs/mechanism/b1_lora/train_ep8/seed0/20261210_150955_paper_nofence_none/adapter SEED=0 FAMILIES=same NLIST=16
+  KEPT_ROOT=<smoke kept> OUTPUT_ROOT=outputs/_scratch/multiframe_r1/runs/lora_8ep_seed0`; n322). Both started at
+  once. The adapter is the one job 358021 read. Verdict: running.
