@@ -167,3 +167,23 @@
 - **Recommendation given to Tal (his decision, for the meeting):** frame the paper as a decomposition: part 1
   dilution by other frames (share law, removed by selection); part 2 what is left with only the evidence in view,
   by what the answer needs (one frame / a comparison / a count). Not to claim "standard fixes fail on aggregation".
+
+## 2026-12-15 20:45 — R1 (ratio against scale on comparison questions): mini-plan proposed to Tal, NOTHING written or submitted
+
+- **Tal:** wants an experiment with results for the 2026-12-16 meeting that shows causally why part two happens
+  ("attention averages: an average keeps which total is largest but loses the total itself").
+- **Already stored for the "loses the total" half:** M1 (each evidence frame's share about 1 / k behind the gate),
+  M3 (one added evidence frame moves the answer state by count^-0.66 / -0.71 behind the gate; a sum predicts 0), flip
+  answers (first evidence frame moves the answer 19 / 19, later ones 2 / 64).
+- **Missing half, proposed cell R1:** on the six comparison types, read half-size subsets of a question's evidence
+  frames that keep the published winner: `same` (lead share within 0.03 of the full set), `low` and `high` (the
+  smallest and the largest lead share found among 1,500 seeded random halves, at least 0.20 apart). Scale test:
+  full against `same` (ratio fixed, totals halved). Ratio test: `low` against `high` (same number of frames).
+  An average predicts full = same and low < high; a noisy sum predicts full > same.
+- **Row count (CPU, throwaway, nothing written):** seq 16 test: scale test 102 rows, ratio test 184 (mean lead 0.16
+  against 0.61, 7.3 frames); seq 32: 124 and 207 (0.10 against 0.54, 13.6 frames). About 1,000 short reads per
+  reader. The full-set reads are stored (frozen oracle ladder; 8-epoch LoRA O19 + every-frame runs).
+- **Proposed files:** prototypes `outputs/multiframe/ratio/build_ratio_kept.py` and `ratio_table.py`; cell file
+  `sbatch/multiframe/cells/r1_ratio.txt` for the unchanged chain runner (frozen 7B); the 8-epoch LoRA (seed 0)
+  through the unchanged `sbatch/mechanism/e1_lora_reread.sbatch` with `KEPT_ROOT` / `FAMILIES="same low high"`.
+  Smoke on `debug`, then two jobs, under 2 GPU-h. Waiting for Tal's OK.
