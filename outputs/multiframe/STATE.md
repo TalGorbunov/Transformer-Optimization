@@ -133,3 +133,21 @@
   independent rows.
 - **Literature:** two search subagents running (explanations; solutions), reports to `outputs/multiframe/lit/`. A
   third (papers that document the failure, benchmark side) starts when one of them ends (at most 2 at a time).
+
+## 2026-12-15 20:19 — literature searches done; merged map written
+
+- Three search subagents (at most two at a time), web only, no code run: reports
+  `outputs/multiframe/lit/SEARCH_explain_2026-12-15.md` (44 queries, 35 papers), `SEARCH_solve_2026-12-15.md`
+  (56 queries), `SEARCH_document_2026-12-15.md` (47 queries, 35 papers). Merged map for the 2026-12-16 meeting:
+  `docs/LIT_MULTIFRAME_2026-12-15.md`.
+- **Not verified against PDFs:** every number came through a fetch summariser (first ~100k characters of the arXiv
+  HTML), several entries are abstract-only.
+- **Headlines:** the failure is widely documented (counting and ordering the lowest cells; accuracy falls with the
+  number of evidence items; an evidence-only residue on visual input, none on text); six schools of explanation
+  with no agreement; selection and agents leave counting flat, trained state / masks give in-domain gains, nothing
+  is shown to extrapolate. No paper found with accuracy against the number of evidence frames, distractors removed,
+  split by answer function, in a video model, with a causal test. Nearest: Low Frequency Trap (2608.06361), Das et
+  al. (2601.07812), Targeted Retrieval (2609.38958, text). To read in full: Counting Events, Not Seeing Them
+  (2611.09949), MassVID (2612.10261), Seeing but Not Speaking (2612.16174), Map the Flow (2510.13251).
+- No documenting paper separates "cannot read each evidence frame" from "reads each, cannot combine": the singles
+  of the proposed ladder (L1) are that control.
