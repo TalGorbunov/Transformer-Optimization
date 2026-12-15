@@ -2231,3 +2231,45 @@ instrument; what does not fix it and what remains).
   reading (the first evidence frame moves the answer, later ones do not) are unchanged.
 - Branch note: the working tree is on `master` since Tal's checkout and pull at 16:31 (PR #7 merged by Tal);
   commits from `bf2964f` on are local to `master`, not pushed.
+
+## 2026-12-15 20:12 — E3 re-reads done (358655-58), seed-2 cell done (358481): after
+
+- **All five jobs COMPLETED, exit 0, cells failed 0** (sacct): 358481 `e1_lora8_s2b` 01:30:17 n321; 358655
+  `e3_read_O19a` 01:37:19 n321; 358656 `e3_read_O19b` 02:04:44 n321; 358657 `e3_read_G19a` 01:34:18 n322; 358658
+  `e3_read_G19b` 01:57:21 n321. They started within 10 minutes of submission; `verify_submit.sh` PASS on each
+  (adapter, `--arm plain --two-pass`, kept file, output root). 7.2 GPU-h for the four re-reads (python starts
+  were slow: 01:34 for three cells that took 53 min on 2026-12-14).
+- **Run dirs:** `outputs/mechanism/e1_readers/lora_packed_4ep/seed0/{O19,G19}/seq_len_<N>_test/<stamp>_faithful_
+  twopass_kept-from/` (10 runs, 950 rows each, parse_fail 0);
+  `outputs/mechanism/e1_readers/lora_8ep/seed2/G19/seq_len_128_test/20261215_175533_faithful_twopass_kept-from/`.
+- **E1 with the 8-epoch adapters, now three seeds in every cell** (`E1_8EP_TABLES.md` regenerated): gate sets at
+  N = 128: all 19 types 0.678 (two seeds: 0.694), trigger 0.738 (0.773), other gateable 0.292 (0.297), positional
+  0.830 (unchanged). No verdict changes.
+- **E3 tables:** `outputs/mechanism/e3_packed_lora/e3_tables.py` (prototype, not committed) ->
+  `outputs/mechanism/e3_packed_lora/E3_TABLES.md`. Anchor met (frozen and 8-epoch rows equal E1_8EP_TABLES.md).
+  Evidence-trained reader (4 epochs, seed 0) against the every-frame-trained reader (8 epochs, seed 0), N = 8 -> 128:
+
+  | sets, group | every-frame-trained | evidence-trained |
+  |---|---|---|
+  | oracle, all 19 | 0.913 -> 0.815 | 0.976 -> 0.858 |
+  | oracle, positional (7) | 0.977 -> 0.951 | 0.983 -> 0.983 |
+  | oracle, trigger (8) | 0.943 -> 0.960 | 0.985 -> 0.970 |
+  | oracle, other gateable (4) | 0.740 -> 0.285 | 0.945 -> 0.415 |
+  | gate, all 19 | 0.812 -> 0.687 | 0.859 -> 0.703 |
+  | gate, other gateable (4) | 0.680 -> 0.265 | 0.870 -> 0.360 |
+
+- **Counting types, by frames shown (oracle sets, seed 0, pooled over N):** the evidence-trained reader is right on
+  `steps_in_room` 148 / 148 rows with 0-8 frames shown, 44 / 57 at 9-16, 1 / 45 at 17+; `crowd_count` 136 / 136,
+  44 / 53, 3 / 61. The every-frame-trained reader: `steps_in_room` 21 / 148, 3 / 57, 0 / 45.
+- **It tallies the frames shown, it does not read them:** behind the GATE's sets its answer equals the number of
+  frames in the kept set on `crowd_count` 170 / 170 rows up to 8 frames (right on 79 / 170) and on
+  `steps_in_room` 155 / 156 (right on 127 / 156). So behind the gate its counting accuracy is the gate's exact-set
+  rate (`crowd_count` 0.86 -> 0.00, `steps_in_room` 0.94 -> 0.24 over N = 8 -> 128). Same behaviour as the
+  SOFTGATE verdict of 2026-09-21 (content-blind block counter), now in the packed two-pass read.
+- **Comparison types** (`who_spend`, `crowded_room`): no gain from evidence-only training (oracle sets, 5-8
+  frames 75 / 98 against 90 / 98; 17+ frames 123 / 198 against 105 / 198). First / last types: both readers 0.97+.
+- **Verdict:** training the reader on evidence-only prompts repairs counting behind exact sets INSIDE the trained
+  range (at most 16 frames shown) by counting images, and not past it (4 / 106 at 17+ frames). This corrects what
+  I told Tal today ("counting is the only class no reader repairs inside its training range"): true for readers
+  trained on every frame, false for this one. Whether such a reader is ever part of the method is Tal's decision
+  (standing rule of 2026-12-12); reported, nothing changed in the method. One seed.
