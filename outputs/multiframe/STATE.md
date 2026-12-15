@@ -230,3 +230,24 @@
   **358796** `r1_ratio_lora` (`-p a100-public,l40s-public --qos=2h_2g --nodes=1 --time=01:30:00`, n313); both started
   at once. Run dirs `outputs/multiframe/ratio/runs/{q7b_free/<family>/seq_len_<N>,lora_8ep_seed0/<family>/
   seq_len_<N>_test}/`. Table script written: `outputs/multiframe/ratio/ratio_table.py` (prototype). Verdict: running.
+
+## 2026-12-15 21:55 — R1: frozen job done, tuned reader at seq 16 done (seq 32 still running); partial result; brief version 3
+
+- **358795 `r1_ratio_7b`: COMPLETED, 00:39:24, n305 (debug), exit 0, CHAIN PASSED 6 / 6.** `verify_submit.sh` PASS on
+  both jobs. Run dirs `outputs/multiframe/ratio/runs/q7b_free/{same,low,high}/seq_len_{16,32}/<stamp>_faithful_
+  twopass_kept-from/`. 358796 `r1_ratio_lora` (n313): its three seq 16 cells are finished, seq 32 running.
+- **Tuned reader (8 epochs, seed 0), seq 16** (`ratio_table.py`, paired by question; 95 % paired bootstrap):
+  scale test, 102 questions: full set 0.775, same-ratio half 0.814, half - full +0.039 [-0.029, +0.108] (only
+  full right 5, only half right 9). Ratio test, 183 questions: low-lead half 0.732, high-lead half 0.945,
+  +0.213 [+0.153, +0.279] (only low right 2, only high right 41); asks-most +0.219, asks-least +0.200.
+- **Frozen 7B:** scale test, asks-most: seq 16 0.444 -> 0.556 (+0.111 [-0.016, +0.238], 63 questions), seq 32
+  0.387 -> 0.413 (+0.027 [-0.067, +0.120], 75). Ratio test, asks-most: seq 16 0.383 -> 0.688 (+0.305 [+0.219,
+  +0.391], 128), seq 32 0.389 -> 0.576 (+0.187 [+0.111, +0.271], 144). Asks-least: 0.05-0.11 in every condition.
+- **Verdict so far (seq 16, the cell inside the tuned reader's training range):** both bands met (|half - full|
+  within 0.05; high - low at least 0.15); not in the "changes the claim if" column. Halving every total at a fixed
+  proportion costs nothing; the proportion at a fixed number of frames moves accuracy by 0.21. Limits: MMReD only,
+  one seed, subsets found by random search (the conditions differ in which frames are shown, not only in the lead).
+- **Brief:** Tal: "add these results to the brief". New section 9 "Proportions test" in
+  `outputs/mechanism/meeting_2026-12-16/meeting_brief.html` (example table, the two result tables, three cards),
+  Decisions / Appendix renumbered 10 / 11. Published as version 3 of
+  https://claude.ai/artifact/DcYqshiXwzetd7j5eYgThq. The tuned reader's seq 32 row is marked as still running.
