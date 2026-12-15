@@ -320,3 +320,25 @@
 - **Submitted 2026-12-15 22:32:** **358874** `r2_steer` (`-p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317
   --qos=2h_2g --nodes=1 --time=01:30:00 --export=ALL sbatch/mechanism/chain.sbatch`; n306, started at once). Table
   script written: `outputs/multiframe/steer/steer_table.py` (prototype). Verdict: running.
+
+## 2026-12-15 23:21 — R1 seeds 1 and 2 done (358863, 358864): after
+
+- **358863 `r1_ratio_lora_s1`: COMPLETED, 01:05:47, n305 (debug), exit 0; 358864 `r1_ratio_lora_s2`: COMPLETED,
+  01:03:10, n313, exit 0.** `verify_submit.sh` PASS on both; cells failed 0; 6 runs per seed under
+  `outputs/multiframe/ratio/runs/lora_8ep_seed{1,2}/`, parse_fail 0, row counts = the kept files.
+- `ratio_table.py` extended to the three seeds (side-by-side section + one section per seed); `R1_RATIO.md`
+  regenerated. Tuned reader, all questions, seed 0 / 1 / 2:
+
+  | test | N | rows | seed 0 | seed 1 | seed 2 | mean difference |
+  |---|---|---|---|---|---|---|
+  | full set -> same-ratio half | 16 | 102 | 0.775 -> 0.814 | 0.873 -> 0.892 | 0.775 -> 0.794 | +0.026 |
+  | full set -> same-ratio half | 32 | 124 | 0.629 -> 0.645 | 0.621 -> 0.613 | 0.573 -> 0.629 | +0.022 |
+  | low-lead half -> high-lead half | 16 | 183 | 0.732 -> 0.945 | 0.798 -> 0.984 | 0.743 -> 0.978 | +0.211 |
+  | low-lead half -> high-lead half | 32 | 209 | 0.584 -> 0.957 | 0.569 -> 0.967 | 0.560 -> 0.919 | +0.376 |
+
+  Per seed, the scale difference's 95 % interval holds zero in all six cells (largest +0.056 [-0.016, +0.129]);
+  the ratio difference's interval is above +0.13 in all six.
+- **R1 verdict (three seeds + frozen): bands met in every cell; not in the "changes the claim if" column.** The
+  one-seed limit is removed. Brief section 9 still shows seed 0 and says "one seed": an update is proposed to Tal,
+  not made (artifact rule).
+- 358874 (R2 steering) still running.
