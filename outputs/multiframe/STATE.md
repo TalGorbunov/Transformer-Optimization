@@ -251,3 +251,33 @@
   `outputs/mechanism/meeting_2026-12-16/meeting_brief.html` (example table, the two result tables, three cards),
   Decisions / Appendix renumbered 10 / 11. Published as version 3 of
   https://claude.ai/artifact/DcYqshiXwzetd7j5eYgThq. The tuned reader's seq 32 row is marked as still running.
+
+## 2026-12-15 22:11 — R1 with seeds 1 and 2 of the tuned reader (Tal: "launch the seeds"): before
+
+- Same kept files (`outputs/multiframe/ratio/kept`), same wrapper (`sbatch/mechanism/e1_lora_reread.sbatch`,
+  `FAMILIES="same low high" NLIST="16 32"`), adapters `b1_lora/train_ep8/seed1/20261210_151152_paper_nofence_none/
+  adapter` and `seed2/20261210_112709_paper_nofence_none/adapter`, output roots `outputs/multiframe/ratio/runs/
+  lora_8ep_seed{1,2}`. Every regular GPU is allocated (preflight 21:56): seed 1 goes to `debug` (one running job
+  per user), seed 2 to `2h_2g` over all partitions; `--time=02:00:00` (the seed-0 job needs more than an hour).
+  Pass: 6 finished runs per seed, parse_fail 0. Bands as for seed 0.
+- **Submitted 2026-12-15 22:12:** **358863** `r1_ratio_lora_s1` (`-p debug --qos=debug --nodes=1 --time=02:00:00`, n305) and
+  **358864** `r1_ratio_lora_s2` (`-p l40s-public,a100-public,l40s-shared,rtx6k-shared --exclude=n317 --qos=2h_2g
+  --nodes=1 --time=02:00:00`, n313); both started at once. Verdict: running.
+
+## 2026-12-15 22:12 — R1 seed 0 complete (358796): after; brief version 4; steering test (R2): mini-plan proposed, NOTHING written
+
+- **358796 `r1_ratio_lora`: COMPLETED, 01:03:49, n313, exit 0, cells failed 0;** 6 runs under
+  `outputs/multiframe/ratio/runs/lora_8ep_seed0/{same,low,high}/seq_len_{16,32}_test/`, parse_fail 0, row counts =
+  the kept files (102 / 183 / 183; 124 / 209 / 209). Table: `outputs/multiframe/ratio/R1_RATIO.md` (anchor met).
+- **Tuned reader, seq 32:** scale test 124 questions: full set 0.629, same-ratio half 0.645, +0.016 [-0.056,
+  +0.089] (the full set here is up to 32 frames, beyond the trained range). Ratio test 209 questions: low 0.584,
+  high 0.957, +0.373 [+0.301, +0.440] (only low right 1, only high right 79).
+- **R1 verdict (seed 0 + frozen):** bands met at both lengths; not in the "changes the claim if" column. Brief
+  section 9 completed with the two seq 32 rows: version 4 of https://claude.ai/artifact/DcYqshiXwzetd7j5eYgThq.
+- **R2, attention steering (Tal: "yes write the steering mini plan that can finish tonight"):** plan in chat,
+  waiting for his OK before any code. Frozen 7B, plain read of the full video; a finite bias +log B on the image
+  tokens of the runner-up's frames, for the query rows after the last frame, through the existing mask hook
+  (`core.method.dense_forward(mask=...)`, no change to `core/`). Readout: first-token logits over the answer
+  vocabulary (the flip probe's helpers). Prediction: the answer flips to the runner-up where the weighted totals
+  tie. CPU count (throwaway): `where_spend` + `who_spend` questions that ask for the most, with a clean
+  runner-up: 35 at seq 8, 54 at seq 16; predicted flip boost median 2.0 / 1.75, at most 4 on 91-94 %.
