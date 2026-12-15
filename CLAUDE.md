@@ -109,6 +109,9 @@ RESULTS.md          append-only research log     CLAUDE.md   this file
 ## 5. How I want you to work in this repo
 
 - **Read before you write.** Read the relevant files (and `RESULTS.md`) and tell me your plan first.
+- **No code file is committed before I have gone over it with you.** Code = any `.py`, `.sbatch`, `.sh`
+  (anywhere in the repo, wrappers and prototypes included). Leave it uncommitted and walk me through the
+  diff first. Everything else (STATE / INDEX / briefs, docs, tables, this file) may be committed without review.
 - **Show the plan before spending GPU hours** (what, which partition/QOS, expected cost). Wait for OK.
 - **Right-size experiments** — small `--limit`, few epochs first; scale up only to confirm.
 - **One change at a time when debugging.**
@@ -158,6 +161,7 @@ RESULTS.md          append-only research log     CLAUDE.md   this file
 ## 7. Things to never do
 
 - Never `pip`/`conda install` into the shared env without asking.
+- Never commit a code file (`.py`, `.sbatch`, `.sh`) that Tal has not gone over with you.
 - Never delete or edit `legacy/`, `outputs_*`/`output_*` trees, or any data (moves leave symlinks).
 - Never submit with unconfirmed SLURM flags or an oversized QOS.
 - Never run heavy compute on the login node (copies go through `legacy/v3/sbatch/migrate/`).
