@@ -95,3 +95,41 @@
 - **Proposed:** two prototypes under `outputs/multiframe/ladder/` (`build_ladder_kept.py`, `ladder_table.py`), one
   cell file `sbatch/multiframe/cells/l1_ladder.txt` for the unchanged chain runner; CPU checks -> smoke on `debug`
   -> two chain jobs (one per length). Nothing in `core/`, `experiments/`, `legacy/`. Waiting for Tal's OK.
+
+## 2026-12-15 19:58 — comparison questions binned by the winner's lead (stored runs, no new job); literature searches started
+
+- **Tal:** asked for the theory and the literature before the ladder; said yes to this re-binning and to a search for
+  papers that explain or try to solve multi-frame aggregation, plus papers that document it (as HERBench does).
+- **Prediction tested:** an average over frames keeps the order of totals, so a comparison question should depend on
+  the winner's lead as a share of the frames shown (lead = |best total - runner-up total| / frames shown), not on
+  the number of frames at a fixed lead.
+- **Script** `outputs/multiframe/stored/margin_table.py` (prototype, not committed) -> `outputs/multiframe/stored/
+  S2_margin.md`. Six comparison types, 1,500 test rows (N = 8..128), parity of the recomputed winner with the
+  published answer 1,500 / 1,500. Anchor: the 1-4 frames row (only `who_spend` + `crowded_room` can have so few)
+  is 99 / 109 = the sum of those types' 1-4 cells in S1_S2_mmred.md.
+- **LoRA 8 ep (three seeds pooled), accuracy by frames shown x lead:**
+
+  | frames shown | lead <= 0.10 | 0.10-0.20 | 0.20-0.40 | > 0.40 | all |
+  |---|---|---|---|---|---|
+  | 1-4 | - | - | 0.94 | 1.00 | 0.99 |
+  | 5-8 | - | 0.71 | 0.93 | 0.98 | 0.83 |
+  | 9-16 | 0.61 | 0.68 | 0.91 | 0.98 | 0.75 |
+  | 17-32 | 0.45 | 0.62 | 0.80 | 1.00 | 0.58 |
+  | 33+ | 0.40 | 0.47 | 0.73 | (3 rows) | 0.44 |
+
+  Inside the training range (at most 16 frames) the columns are flat (0.94 / 0.93 / 0.91; 1.00 / 0.98 / 0.98;
+  0.71 / 0.68) and the rows are steep: the lead decides, the number of frames does not. Past 16 frames a frame
+  effect appears at small leads (0.91 -> 0.80 -> 0.73; 0.61 -> 0.45 -> 0.40). The fall of the "all" column
+  (0.99 -> 0.44) is mostly composition: long videos have small leads (rows with lead <= 0.10: 0 of 1,221 up to 8
+  frames, 1,050 of 1,500 at 33+).
+- **Frozen 7B, oracle sets:** questions that ask for the most: lead > 0.40: 0.95 / 0.85 / 0.58 / 0.64 at 1-4 / 5-8 /
+  9-16 / 17-32 frames; lead 0.20-0.40: 0.71 / 0.37 / 0.55 / 0.46 / 0.38; lead <= 0.20: 0.17-0.31 at every size
+  (chance is about 0.17-0.20). Questions that ask for the least: 0.00-0.16 in every cell (62 / 614): the frozen
+  reader cannot answer "least" at any size or lead (as in the gap test of 2026-09-28).
+- **Reading:** class D is a resolution problem (can the reader tell two totals apart at a given relative lead), not
+  a frames-count problem, inside the training range; the tuned reader resolves leads of 0.2 and above. Counting
+  (class C) needs the total itself and stays broken. Limits: cells mix types (two gated types at small sizes, the
+  four whole-video types from 8 frames up); the LoRA whole-video cells are every-frame reads; pooled seeds are not
+  independent rows.
+- **Literature:** two search subagents running (explanations; solutions), reports to `outputs/multiframe/lit/`. A
+  third (papers that document the failure, benchmark side) starts when one of them ends (at most 2 at a time).
