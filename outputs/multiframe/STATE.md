@@ -151,3 +151,19 @@
   (2611.09949), MassVID (2612.10261), Seeing but Not Speaking (2612.16174), Map the Flow (2510.13251).
 - No documenting paper separates "cannot read each evidence frame" from "reads each, cannot combine": the singles
   of the proposed ladder (L1) are that control.
+
+## 2026-12-15 20:30 — meeting brief republished with a multi-frame literature section (Tal's request)
+
+- **Tal:** "add a section about this to the evidence dilution brief and add the tables you listed from the searches
+  with hyper links to the papers". This is his explicit OK for this one artifact edit.
+- **Changed in** `outputs/mechanism/meeting_2026-12-16/meeting_brief.html`: new section 8 "Multi-frame papers" (three
+  tables: what is reported / six explanations / what the fixes repair; four cards), a link style, the nav entry,
+  Decisions and Appendix renumbered 9 and 10, a footer note. Nothing else touched. Copy of version 1 kept in the
+  session scratchpad.
+- **Links:** 32 arXiv ids checked by a fetch subagent against the papers' titles: 32 match. VECTOR (benchmark) and
+  MECoT (method) are one paper (2512.08979); its numbers were confirmed in the HTML tables (two levels, 4 and 8
+  events). The other numbers stay unchecked against PDFs, and the section says so.
+- **Published:** https://claude.ai/artifact/DcYqshiXwzetd7j5eYgThq, version 2.
+- **Recommendation given to Tal (his decision, for the meeting):** frame the paper as a decomposition: part 1
+  dilution by other frames (share law, removed by selection); part 2 what is left with only the evidence in view,
+  by what the answer needs (one frame / a comparison / a count). Not to claim "standard fixes fail on aggregation".
