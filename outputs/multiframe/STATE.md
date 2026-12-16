@@ -429,3 +429,20 @@
   length, switching with the page's reading buttons: standard, gate + re-read, perfect selection). Numbers are the
   page's existing `HB` values, checked against `outputs/mechanism/d1_herbench/D1_TABLES.md` (gate = G_all). Footer
   dated. Nothing else changed: section 9 still carries seed 0 only, R2 and S4 are not in the brief.
+- **One-off, asked by Tal ("is the frozen model just not calibrated, and can it be fixed without fine-tuning"); stored
+  runs, no GPU, not a table of record.** `who_spend` behind oracle sets (evidence frames only), N = 8..128 pooled,
+  candidates' totals from `margin_table.py::totals_of`:
+
+  | reader | asks "most": correct | asks "least": correct | asks "least": answers the largest |
+  |---|---|---|---|
+  | 7B, free readout (`s4_method/.../twopass_oracle`) | 77 / 127 (0.61) | 3 / 123 (0.02) | 48 / 113 |
+  | 7B, constrained readout (`e1_readers/q7b_constrained/O19`) | 73 / 127 (0.57) | 2 / 123 (0.02) | 51 / 113 |
+  | 32B, constrained (`e1_readers/q32b_constrained/O19`) | 83 / 127 (0.65) | 17 / 123 (0.14) | 43 / 113 |
+  | LoRA 8 ep, seed 0 (`e1_readers/lora_8ep/seed0/O19`) | 91 / 127 (0.72) | 70 / 123 (0.57) | 6 / 113 |
+
+  All six comparison types, frozen 7B free readout, N = 8..32, unique largest and smallest: asked "least" it answers
+  the largest on 90 / 319 and the smallest on 28; asked "most" the largest on 62 / 209.
+- **Reading:** the readout format changes nothing; the frozen model ignores the word "least" (it answers the largest
+  about as often as when asked "most"); on `who_spend` most of the tuned reader's gain is on "least" (0.02 -> 0.57),
+  and little on "most" (0.61 -> 0.72). Limits: one question type for the reader comparison (the other comparison
+  types are whole-video and were not re-read with these readers), one LoRA seed. Told Tal; nothing in the brief.
