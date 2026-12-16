@@ -425,3 +425,7 @@
   one frame and breaks at two; the 32B and the tuned readers count on the same frames; on VNBench with oracle sets
   the subtitle-on-video needle (`cnt_edit1`) is 1.00 up to 5 needles while the whole-frame needle (`cnt_insert1`)
   is 0.85 to 0.96 up to 4. Confound in MMReD against VNBench: multiple choice against exact match.
+- **Meeting brief, version 5 (2026-12-16, at Tal's request):** appendix gains "HERBench, 3 tasks" (TSO / AC / FAM by
+  length, switching with the page's reading buttons: standard, gate + re-read, perfect selection). Numbers are the
+  page's existing `HB` values, checked against `outputs/mechanism/d1_herbench/D1_TABLES.md` (gate = G_all). Footer
+  dated. Nothing else changed: section 9 still carries seed 0 only, R2 and S4 are not in the brief.
