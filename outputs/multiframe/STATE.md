@@ -412,3 +412,16 @@
   with gold 1 to 9 ("1" on 46, "0" on 31). Plain: `steps_in_room` mean answer rises 1.36 -> 3.00 over gold 1 -> 8
   (3 to 13 pairs per gold). The growing gap of S4 is therefore a fixed answer under a rising gold, not a slowly
   rising undercount.
+- **Correction to the entry above (same day, after Tal's "I don't remember it just answering 1"):** the 63 / 64 is the
+  M3 swap runs' evidence-only arm, a single masked forward (fence + gate), not the method's packed re-read. One-off
+  from the stored oracle re-read (`outputs/scaleup/mmred/qwen2.5-vl-7b/s4_method/seq_len_*_test/twopass_oracle`,
+  N = 8..128 pooled), frozen 7B: `steps_in_room` with gold 2 or more (172 rows) answers "1" on 92, "2" on 34, "4"
+  on 16; gold 1 is 18 / 18. `crowd_count` with gold 1 or more (231 rows) answers "0" on 214 and "1" on 17,
+  including 20 / 21 "0" where a single evidence frame is read. I had told Tal the re-read "shows a similar pattern";
+  it is weaker for `steps_in_room` (about half "1") and a different failure for `crowd_count` (the predicate is
+  not recognised on one frame). Told Tal.
+- **Tal's hypothesis (not tested): dilution inside the frame** (irrelevant tokens of the other rooms). For it:
+  `crowd_count` already fails on one evidence frame. Against it as the general cause: `steps_in_room` is 18 / 18 on
+  one frame and breaks at two; the 32B and the tuned readers count on the same frames; on VNBench with oracle sets
+  the subtitle-on-video needle (`cnt_edit1`) is 1.00 up to 5 needles while the whole-frame needle (`cnt_insert1`)
+  is 0.85 to 0.96 up to 4. Confound in MMReD against VNBench: multiple choice against exact match.
