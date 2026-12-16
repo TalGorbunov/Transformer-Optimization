@@ -406,3 +406,9 @@
   is a necessary size, not a sufficient one; where the model is wrong before the swap the line is the gold's
   distance from winning, and the answer can still move between two wrong counts on a smaller change (`crowd_count`
   5 / 28 at 5-8). Plot shows the baseline for the gated arm; the table has both arms.
+- **One-off from the same logits.csv (not a table of record), asked by Tal's "is it dilution" question:** what the
+  frozen model answers before the swap, by gold count. Gated (evidence frames only): `steps_in_room` answers "1" on
+  63 / 64 pairs with gold 1 to 8 (the other one answers 3 at gold 3); `crowd_count` answers 0 or 1 on 77 / 77 pairs
+  with gold 1 to 9 ("1" on 46, "0" on 31). Plain: `steps_in_room` mean answer rises 1.36 -> 3.00 over gold 1 -> 8
+  (3 to 13 pairs per gold). The growing gap of S4 is therefore a fixed answer under a rising gold, not a slowly
+  rising undercount.
