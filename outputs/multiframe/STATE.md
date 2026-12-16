@@ -374,3 +374,24 @@
   frame totals" is NOT supported: the frozen model's margin does not track the frame totals to begin with. Stopped
   here (rule: a cell in its "changes the claim if" column is reported, not continued). Nothing added to the brief.
 - Limits: 23 + 16 questions carry the flip result; one model; the boost acts at every layer and head.
+
+## 2026-12-16: S4, one swapped frame's influence against the count (stored runs, no GPU)
+
+- **Asked by Tal:** is the k problem dilution too, and is there a plot of one frame's influence against k on the
+  answer state and on the output logit. No such plot existed (`fig3_influence.png` is against N); the fit against
+  the count was already in `outputs/mechanism/m3/ALPHA_N8-128_gated.md` (gated exponent in the count +0.66
+  `steps_in_room`, +0.71 `crowd_count`, N held). I had told Tal this was unchecked; corrected in chat.
+- **Done:** `outputs/multiframe/stored/influence_by_count.py` (prototype, uncommitted, for Tal's review) ->
+  `S4_influence_by_count.png` and `S4_influence_by_count.md`. Source: the five M3 swap runs (jobs 346249, 346250,
+  346253), frozen 7B, layer 20 answer position, pooled over N = 8..128. **Anchor met:** gated answer changes 21 / 83
+  (`steps_in_room`) and 21 / 87 (`crowd_count`), the gated rows of `S3_flip_answers.md`.
+- **Result (gated = evidence frames only):** median state change at count 0 / 1 / 2 / 3-4 / 5-8 / 9-16 / 17+ =
+  38.6 / 14.2 / 10.8 / 7.4 / 4.1 / 2.5 / 1.9 (`steps_in_room`), 51.8 / 15.1 / 10.8 / 8.1 / 4.9 / 2.9 / 2.4
+  (`crowd_count`); slower than 1 / count. Logit change 7.56 / 2.60 / 1.59 / 0.93 / 1.28 and 6.60 / 2.45 / 0.63 /
+  0.63 / 0.55 (counts 0 to 8). The answer changes on 19 / 19 at count 0 and on 2 / 64 at count 1 and above
+  (`steps_in_room`); `crowd_count` 9 / 10 at count 0, 12 / 77 above.
+- **Reading:** one frame's influence does fall among the evidence frames, but the frozen model's answer does not
+  follow the swap even at counts 1 and 2, where the influence is still large. Shrinking influence is not what
+  breaks the count.
+- Limits: the count is the gold answer, a stand-in for the number of evidence frames; 10 to 37 pairs per point; the
+  logit readout is first-token, so rows exist for counts 0 to 9 only; frozen model only. Nothing added to the brief.
