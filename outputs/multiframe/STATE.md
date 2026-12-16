@@ -395,3 +395,14 @@
   breaks the count.
 - Limits: the count is the gold answer, a stand-in for the number of evidence frames; 10 to 37 pairs per point; the
   logit readout is first-token, so rows exist for counts 0 to 9 only; frozen model only. Nothing added to the brief.
+- **S4 extended at Tal's request (same day): a baseline in the logit panel.** "Gap the gold answer must close" =
+  median |logit(gold) - best other logit| before the swap, divided by sqrt(2) (a change of norm d moves the
+  difference of two logits by at most d * sqrt(2), so a change below the line cannot close the gap). Gated arm,
+  count 0 / 1 / 2 / 3-4 / 5-8: `steps_in_room` change 7.56 / 2.60 / 1.59 / 0.93 / 1.28 against gap 0.29 / 1.31 /
+  2.21 / 2.67 / 4.17, pairs above the line 19 / 19, 9 / 11, 7 / 13, 3 / 16, 3 / 24; `crowd_count` change 6.60 /
+  2.45 / 0.63 / 0.63 / 0.55 against gap 0.14 / 0.71 / 2.38 / 4.04 / 7.17, pairs above 10 / 10, 10 / 10, 0 / 12,
+  0 / 23, 0 / 28. The change is above the line at counts 0 and 1 only; from 2 the change falls and the gap grows.
+  At count 1 on `steps_in_room` 9 / 11 pairs are above the line and the answer changes on 0 / 11. Limits: the line
+  is a necessary size, not a sufficient one; where the model is wrong before the swap the line is the gold's
+  distance from winning, and the answer can still move between two wrong counts on a smaller change (`crowd_count`
+  5 / 28 at 5-8). Plot shows the baseline for the gated arm; the table has both arms.
